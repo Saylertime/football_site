@@ -1301,3 +1301,210 @@ td .player-link {
     }
 }
 
+
+/* TEAM BALANCER */
+
+.tb-intro {
+    background: linear-gradient(120deg,#293e26,#19221d);
+    border-color:#465b3b;
+}
+
+.tb-intro h2 {
+    font-size:clamp(24px,4vw,38px);
+    margin:14px 0;
+}
+
+.tb-roster-header {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:16px;
+    margin-bottom:18px;
+}
+
+.tb-count {
+    font-size:48px;
+    font-weight:900;
+    color:var(--accent);
+    line-height:1.2;
+}
+
+.tb-count span {
+    font-size:26px;
+    color:var(--muted);
+}
+
+.tb-ready {
+    color:var(--muted);
+    font-size:13px;
+    padding:10px 14px;
+    border-radius:10px;
+    background:#ffffff08;
+}
+
+.tb-ready.ready {
+    color:var(--accent);
+    background:#c5f76b12;
+}
+
+.tb-roster {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:10px;
+}
+
+.tb-person {
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:12px;
+    min-width:0;
+    border:1px solid var(--line);
+    background:var(--card);
+    border-radius:12px;
+}
+
+.tb-person-name {
+    flex:1;
+    min-width:0;
+    overflow-wrap:anywhere;
+}
+
+.tb-person-name small {
+    display:block;
+    letter-spacing:0;
+    margin-top:4px;
+}
+
+.tb-rating {
+    display:grid;
+    justify-items:center;
+    gap:5px;
+    color:var(--accent);
+}
+
+.tb-rating input {
+    width:62px;
+    padding:6px;
+    font-size:13px;
+}
+
+.tb-keeper {
+    display:flex;
+    align-items:center;
+    gap:4px;
+    cursor:pointer;
+}
+
+.tb-primary {
+    background:var(--accent);
+    color:#172314;
+    font-weight:800;
+    border-color:var(--accent);
+    padding:14px 24px;
+    margin-top:16px;
+}
+
+.tb-primary:disabled {
+    opacity:.35;
+    cursor:not-allowed;
+}
+
+.tb-balance {
+    text-align:center;
+    padding:16px 0 24px;
+}
+
+.tb-balance strong {
+    display:block;
+    font-size:clamp(44px,7vw,76px);
+    color:var(--accent);
+    line-height:1.2;
+    font-weight:900;
+    margin:10px 0;
+}
+
+.tb-teams {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:16px;
+}
+
+.tb-team {
+    min-width:0;
+    padding:20px;
+    border:1px solid var(--line);
+    border-top:4px solid var(--team-color);
+    border-radius:16px;
+    background:var(--card);
+}
+
+.tb-team h2 {
+    color:var(--team-color);
+}
+
+.tb-team-total {
+    font-size:36px;
+    font-weight:900;
+    color:var(--team-color);
+    margin:16px 0;
+}
+
+.tb-team-total small {
+    display:block;
+    font-weight:400;
+    letter-spacing:0;
+}
+
+.tb-team-player {
+    display:flex;
+    align-items:center;
+    text-align:left;
+    gap:10px;
+    width:100%;
+    padding:10px;
+    margin:8px 0;
+    background:#ffffff04;
+    border:1px solid transparent;
+}
+
+.tb-team-player span:not(.player-avatar):not(.player-avatar-initials) {
+    flex:1;
+    min-width:0;
+    overflow-wrap:anywhere;
+}
+
+.tb-team-player.selected {
+    border-color:var(--accent);
+    background:#c5f76b18;
+}
+
+.tb-team-player b {
+    color:var(--team-color);
+}
+
+@media(max-width:1250px) {
+    .tb-roster {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+}
+
+@media(max-width:900px) {
+    .tb-roster,
+    .tb-teams {
+        grid-template-columns:minmax(0,1fr);
+    }
+
+    .tb-primary {
+        width:100%;
+    }
+
+    .tb-person {
+        padding:10px;
+    }
+
+    .tb-team {
+        padding:16px;
+    }
+}
+

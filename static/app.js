@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let rows=[],page='home',sort='points',ascending=false,player=null,game=null;
-const pages={home:'Обзор сезона',rank:'Рейтинги',players:'Игроки',games:'История игр',records:'Зал славы',compare:'Сравнение',seasons:'Сезоны',achievements:'Достижения',wrapped:'Wrapped',form:'Форма',events:'События',seasonawards:'Награды',registration:'Гонка за местом'};
+const pages={home:'Обзор сезона',rank:'Рейтинги',players:'Игроки',games:'История игр',records:'Зал славы',compare:'Сравнение',seasons:'Сезоны',achievements:'Достижения',wrapped:'Wrapped',form:'Форма',events:'События',seasonawards:'Награды',registration:'Гонка за местом',teams:'Баланс команд'};
 const sum=(r,k)=>r.reduce((a,b)=>a+(b[k]||0),0), uniq=(r,k)=>new Set(r.map(x=>x[k])).size, fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
 function group(r,k){let m=new Map;for(let x of r){if(!m.has(x[k]))m.set(x[k],[]);m.get(x[k]).push(x)}return [...m.values()]}
 function stats(r){return group(r,'player_id').map(a=>{let n=a.length,w=a.filter(x=>x.points===3).length,v=a.filter(x=>[0,1,3].includes(x.points)).length;return {...a[0],games:n,goals:sum(a,'goals'),assists:sum(a,'assists'),ga:sum(a,'goals')+sum(a,'assists'),points:sum(a,'points'),pts:sum(a,'pts'),wins:w,second:a.filter(x=>x.points===1).length,loss:a.filter(x=>x.points===0).length,unknown:n-v,rate:v?100*w/v:null,eff:(sum(a,'goals')+sum(a,'assists'))/n,autogoals:sum(a,'autogoals'),hat:a.filter(x=>x.goals>=3).length}})}
@@ -4228,11 +4228,665 @@ async function initCareerCharts(id) {
 }
 
 
+
+/* TEAM BALANCER */
+
+const tbColors = ['#f87171','#60a5fa','#4ade80'];
+const tbNames = ['Красные','Синие','Зеленые'];
+const tbIcons = ['🔴','🔵','🟢'];
+
+let tbGames = [];
+let tbGame = null;
+let tbPlayers = [];
+let tbTeams = [];
+let tbSelected = null;
+let tbShowRatings = false;
+let tbRequest = 0;
+
+const tbClamp = (v,min,max) => Math.max(min,Math.min(max,v));
+const tbMean = a => a.length ? a.reduce((s,x)=>s+x,0)/a.length : 0;
+
+async function tbFetch(url) {
+    const response = await fetch(url,{cache:'no-store'});
+    if (!response.ok) throw new Error('API: '+response.status);
+    return response.json();
+}
+
+function tbRatingPlayers(roster,match) {
+    const history = rows.filter(x=>
+        x.played_at < match.played_at ||
+        (x.played_at === match.played_at &&
+         x.game_id < match.game_id)
+    ).sort((a,b)=>
+        a.played_at.localeCompare(b.played_at) ||
+        a.game_id-b.game_id
+    );
+
+    const mvp = new Map();
+
+    for (const g of group(history,'game_id')) {
+        const sorted = [...g].sort(awardMvpSort);
+
+        for (const x of sorted) {
+            if (awardMvpSort(x,sorted[0]) !== 0) break;
+
+            mvp.set(x.player_id,
+                (mvp.get(x.player_id)||0)+1);
+        }
+    }
+
+    function metrics(a) {
+        const n = a.length;
+        const valid = a.filter(x=>[0,1,3].includes(x.points));
+        const recent = a.slice(-5);
+
+        return {
+            games:n,
+            valid:valid.length,
+            recent:recent.length,
+            goals:n ? sum(a,'goals')/n : 0,
+            assists:n ? sum(a,'assists')/n : 0,
+            points:valid.length ?
+                sum(valid,'points')/valid.length : 0,
+            wins:valid.length ?
+                valid.filter(x=>x.points===3).length/valid.length : 0,
+            form:recent.length ?
+                (sum(recent,'goals')+sum(recent,'assists'))/
+                recent.length : 0,
+            mvp:n ? (mvp.get(a[0].player_id)||0)/n : 0
+        };
+    }
+
+    const histories = new Map(
+        group(history,'player_id').map(a=>[a[0].player_id,a])
+    );
+
+    const league = [...histories.values()]
+        .map(metrics)
+        .filter(x=>x.games>=5);
+
+    const keys = ['goals','assists','points','wins','form','mvp'];
+    const weights = [.25,.20,.20,.10,.15,.10];
+
+    const averages = Object.fromEntries(
+        keys.map(k=>[k,tbMean(league.map(x=>x[k]))])
+    );
+
+    const deviations = Object.fromEntries(
+        keys.map(k=>[
+            k,
+            Math.sqrt(tbMean(league.map(x=>
+                (x[k]-averages[k])**2
+            ))) || 1
+        ])
+    );
+
+    return roster.map(p=>{
+        const a = histories.get(p.player_id)||[];
+        const raw = metrics(a);
+
+        const normalized = keys.map(k=>{
+            const n = k==='points'||k==='wins'
+                ? raw.valid
+                : k==='form' ? raw.recent : raw.games;
+
+            const prior = k==='form' ? 3 : 8;
+
+            const adjusted =
+                (raw[k]*n+averages[k]*prior)/(n+prior);
+
+            return tbClamp(
+                50+20*(adjusted-averages[k])/deviations[k],
+                0,100
+            );
+        });
+
+        const rating = normalized.reduce(
+            (s,x,i)=>s+x*weights[i],0
+        );
+
+        return {
+            ...p,
+            ...raw,
+            normalized,
+            rating,
+            adjustment:0,
+            goalkeeper:false
+        };
+    });
+}
+
+function tbStrength(p) {
+    return tbClamp(p.rating+p.adjustment,0,100);
+}
+
+function tbTeamMetrics(team) {
+    return [
+        tbMean(team.map(tbStrength)),
+        tbMean(team.map(p=>p.normalized[0])),
+        tbMean(team.map(p=>p.normalized[1])),
+        tbMean(team.map(p=>
+            (p.normalized[2]+p.normalized[3])/2
+        )),
+        tbMean(team.map(p=>p.normalized[4]))
+    ];
+}
+
+function tbCost(teams) {
+    const values = teams.map(tbTeamMetrics);
+    const weights = [.40,.20,.15,.15,.10];
+
+    let cost = 0;
+
+    for (let i=0;i<weights.length;i++) {
+        const a = values.map(x=>x[i]);
+        const mean = tbMean(a);
+
+        cost += weights[i]*
+            tbMean(a.map(x=>(x-mean)**2));
+    }
+
+    const keepers = teams.map(t=>
+        t.filter(p=>p.goalkeeper).length
+    );
+
+    // Штраф за неравномерное распределение вратарей.
+    cost += 10000*tbMean(
+        keepers.map(x=>(x-tbMean(keepers))**2)
+    );
+
+    return cost;
+}
+
+function tbShuffle(a) {
+    a = [...a];
+
+    for (let i=a.length-1;i>0;i--) {
+        const j = Math.floor(Math.random()*(i+1));
+        [a[i],a[j]] = [a[j],a[i]];
+    }
+
+    return a;
+}
+
+function tbOptimize(players) {
+    if (players.length !== 18 ||
+        new Set(players.map(p=>p.player_id)).size !== 18) {
+        throw new Error('Необходимо ровно 18 разных игроков');
+    }
+
+    let best = null;
+    let bestCost = Infinity;
+
+    // Несколько независимых стартов и локальный поиск.
+    for (let attempt=0;attempt<60;attempt++) {
+        const shuffled = tbShuffle(players);
+
+        const teams = [
+            shuffled.slice(0,6),
+            shuffled.slice(6,12),
+            shuffled.slice(12,18)
+        ];
+
+        let cost = tbCost(teams);
+
+        for (let step=0;step<250;step++) {
+            const a = Math.floor(Math.random()*3);
+            const b = (a+1+Math.floor(Math.random()*2))%3;
+
+            const i = Math.floor(Math.random()*6);
+            const j = Math.floor(Math.random()*6);
+
+            [teams[a][i],teams[b][j]] =
+                [teams[b][j],teams[a][i]];
+
+            const next = tbCost(teams);
+
+            if (next < cost) {
+                cost = next;
+            } else {
+                [teams[a][i],teams[b][j]] =
+                    [teams[b][j],teams[a][i]];
+            }
+        }
+
+        if (cost < bestCost) {
+            bestCost = cost;
+            best = teams.map(t=>[...t]);
+        }
+    }
+
+    return best.map(t=>t.sort((a,b)=>
+        tbStrength(b)-tbStrength(a)
+    ));
+}
+
+function tbBalance() {
+    if (tbTeams.length!==3) return null;
+
+    const values = tbTeams.map(t=>
+        t.reduce((s,p)=>s+tbStrength(p),0)
+    );
+
+    const mean = tbMean(values);
+
+    return mean
+        ? 100*(Math.max(...values)-Math.min(...values))/mean
+        : 0;
+}
+
+function teamBalancerPage() {
+    return `
+    <section class="tb-intro">
+        <small>FOOTBALL WEEKLY / TEAM BUILDER</small>
+        <h2>Три команды. Один баланс.</h2>
+        <p>Распределение 18 участников на три команды
+        по шесть человек с учетом игровой статистики.</p>
+
+        <div class="controls">
+            <label>Игровой день
+                <select id="tbGameSelect" disabled>
+                    <option>Загрузка...</option>
+                </select>
+            </label>
+
+            <button id="tbRefresh">↻ Обновить участников</button>
+        </div>
+
+        <div id="tbStatus" class="muted">
+            Загрузка списка игр…
+        </div>
+    </section>
+
+    <div id="tbBody"></div>
+    `;
+}
+
+async function initTeamBalancer() {
+    const root = $('tbBody');
+    const request = ++tbRequest;
+
+    try {
+        const games = await tbFetch('/api/team-games');
+
+        if (request!==tbRequest ||
+            page!=='teams' || $('tbBody')!==root) return;
+
+        tbGames = games;
+
+        const upcoming = games.filter(g=>g.upcoming)
+            .sort((a,b)=>
+                a.played_at.localeCompare(b.played_at)
+            );
+
+        const preferred =
+            upcoming[0] ||
+            games.find(g=>g.player_count===18);
+
+        const visible = games.filter(g=>
+            g.upcoming || g.player_count===18
+        );
+
+        if (!preferred) {
+            $('tbStatus').textContent =
+                'Нет подходящих игр.';
+            return;
+        }
+
+        $('tbGameSelect').innerHTML = visible.map(g=>`
+            <option value="${g.game_id}">
+                ${esc(g.played_at.split('-').reverse().join('.'))}
+                · ${g.player_count}/18
+                ${g.upcoming?' · Предстоящая':''}
+            </option>
+        `).join('');
+
+        $('tbGameSelect').disabled = false;
+
+        $('tbGameSelect').value =
+            visible.some(g=>g.game_id===tbGame?.game_id)
+                ? tbGame.game_id
+                : preferred.game_id;
+
+        $('tbGameSelect').onchange = e=>
+            tbLoadGame(+e.target.value);
+
+        $('tbRefresh').onclick = initTeamBalancer;
+
+        await tbLoadGame(+$('tbGameSelect').value);
+
+    } catch(error) {
+        if (request===tbRequest &&
+            page==='teams' && $('tbStatus')) {
+            $('tbStatus').textContent =
+                'Не удалось загрузить игры. '+error.message;
+        }
+    }
+}
+
+async function tbLoadGame(id) {
+    const request = ++tbRequest;
+    const root = $('tbBody');
+
+    tbTeams = [];
+    tbSelected = null;
+    tbPlayers = [];
+
+    root.innerHTML = '<p>Загрузка участников…</p>';
+
+    try {
+        const data = await tbFetch('/api/team-games/'+id);
+
+        if (request!==tbRequest ||
+            page!=='teams' || $('tbBody')!==root) return;
+
+        tbGame = data.game;
+        tbPlayers = tbRatingPlayers(data.players,data.game);
+
+        $('tbStatus').textContent =
+            'Игра №'+tbGame.game_id+
+            ' · '+tbGame.played_at.split('-').reverse().join('.');
+
+        tbRender();
+
+    } catch(error) {
+        if (request===tbRequest &&
+            page==='teams' && $('tbBody')===root) {
+            root.textContent =
+                'Не удалось загрузить участников.';
+        }
+    }
+}
+
+function tbRender() {
+    const root = $('tbBody');
+    if (!root) return;
+
+    const n = tbPlayers.length;
+    const ready = n===18 &&
+        new Set(tbPlayers.map(p=>p.player_id)).size===18;
+
+    root.innerHTML = `
+    <section>
+        <div class="tb-roster-header">
+            <div>
+                <small>ОСНОВНОЙ СОСТАВ</small>
+                <div class="tb-count">${n}<span>/18</span></div>
+            </div>
+
+            <div class="tb-ready ${ready?'ready':''}">
+                ${ready?'✓ Состав собран':'Ожидаем полный состав'}
+            </div>
+        </div>
+
+        <div class="track">
+            <div class="fill"
+                style="width:${Math.min(100,n/18*100)}%">
+            </div>
+        </div>
+
+        <div class="controls" style="margin-top:20px">
+            <label>
+                <input type="checkbox" id="tbRatings"
+                    ${tbShowRatings?'checked':''}>
+                Показать расчетные рейтинги
+            </label>
+        </div>
+
+        <div class="tb-roster">
+            ${tbPlayers.map(p=>`
+                <div class="tb-person">
+                    ${playerAvatar(p,42)}
+
+                    <div class="tb-person-name">
+                        <b>${esc(p.name)}</b>
+                        <small>${p.games} игр до этой даты</small>
+                    </div>
+
+                    ${tbShowRatings?`
+                        <div class="tb-rating">
+                            <b>${fmt(tbStrength(p))}</b>
+                            <input type="number"
+                                min="-30" max="30" step="1"
+                                value="${p.adjustment}"
+                                aria-label="Поправка рейтинга"
+                                data-tb-adjust="${p.player_id}">
+                        </div>
+                    `:''}
+
+                    <label class="tb-keeper"
+                        title="Вратарь">
+                        <input type="checkbox"
+                            data-tb-keeper="${p.player_id}"
+                            ${p.goalkeeper?'checked':''}>
+                        🧤
+                    </label>
+                </div>
+            `).join('')}
+        </div>
+
+        <p class="muted">
+            🧤 — отметить вратаря.
+            ${tbShowRatings?'Поправка силы: от −30 до +30.':''}
+        </p>
+
+        <button id="tbGenerate" class="tb-primary"
+            ${ready?'':'disabled'}>
+            ${tbTeams.length?'↻ Перегенерировать':'⚽ Составить команды'}
+        </button>
+
+        ${!ready?`
+            <p class="muted">
+                Генерация доступна только при наличии
+                ровно 18 участников.
+            </p>
+        `:''}
+    </section>
+
+    <div id="tbResults"></div>
+
+    <section>
+        <h2>Как рассчитывается баланс</h2>
+        <p class="muted">
+            Учитываются голы, ассисты, результаты игровых дней,
+            текущая форма и MVP. Статистика выбранной игры
+            не используется. Рейтинг новичков сглаживается
+            к среднему уровню лиги.
+        </p>
+        <p class="muted">
+            Расчетный баланс не является прогнозом вероятности
+            победы. Защитные действия и сейвы в базе отсутствуют.
+            Составы не сохраняются в PostgreSQL.
+        </p>
+    </section>`;
+
+    $('tbRatings').onchange = e=>{
+        tbShowRatings = e.target.checked;
+        tbRender();
+    };
+
+    root.querySelectorAll('[data-tb-adjust]').forEach(el=>{
+        el.onchange = ()=>{
+            const p = tbPlayers.find(x=>
+                x.player_id===+el.dataset.tbAdjust
+            );
+
+            p.adjustment = tbClamp(
+                Number(el.value)||0,-30,30
+            );
+
+            tbRender();
+        };
+    });
+
+    root.querySelectorAll('[data-tb-keeper]').forEach(el=>{
+        el.onchange = ()=>{
+            const p = tbPlayers.find(x=>
+                x.player_id===+el.dataset.tbKeeper
+            );
+
+            p.goalkeeper = el.checked;
+            tbRenderResults();
+        };
+    });
+
+    $('tbGenerate').onclick = ()=>{
+        if (!ready) return;
+
+        tbTeams = tbOptimize(tbPlayers);
+        tbSelected = null;
+        tbRender();
+    };
+
+    tbRenderResults();
+}
+
+function tbRenderResults() {
+    const root = $('tbResults');
+    if (!root) return;
+
+    if (!tbTeams.length) {
+        root.innerHTML = '';
+        return;
+    }
+
+    const gap = tbBalance();
+
+    const quality = gap<=1?'Отличный':
+        gap<=3?'Хороший':
+        gap<=5?'Приемлемый':'Неравномерный';
+
+    const keepers = tbTeams.map(t=>
+        t.filter(p=>p.goalkeeper).length
+    );
+
+    root.innerHTML = `
+    <section>
+        <div class="tb-balance">
+            <small>РАЗНИЦА СУММАРНОЙ СИЛЫ</small>
+            <strong>${fmt(gap)}%</strong>
+            <h2>${quality} баланс рейтингов</h2>
+            <p class="muted">
+                Вратари по командам: ${keepers.join(' / ')}
+            </p>
+        </div>
+
+        <div class="tb-teams">
+            ${tbTeams.map((team,i)=>`
+                <div class="tb-team"
+                    style="--team-color:${tbColors[i]}">
+
+                    <h2>${tbIcons[i]} ${tbNames[i]}</h2>
+
+                    <div class="tb-team-total">
+                        ${fmt(team.reduce(
+                            (s,p)=>s+tbStrength(p),0
+                        ))}
+                        <small>суммарный рейтинг</small>
+                    </div>
+
+                    ${team.map((p,j)=>`
+                        <button
+                            class="tb-team-player ${
+                                tbSelected?.team===i &&
+                                tbSelected?.index===j
+                                ?'selected':''
+                            }"
+                            data-tb-swap="${i}:${j}">
+
+                            ${playerAvatar(p,38)}
+
+                            <span>${esc(p.name)}
+                                ${p.goalkeeper?' 🧤':''}
+                            </span>
+
+                            ${tbShowRatings?`
+                                <b>${fmt(tbStrength(p))}</b>
+                            `:''}
+                        </button>
+                    `).join('')}
+
+                    <p class="muted">
+                        Голы/игру: ${fmt(tbMean(
+                            team.map(p=>p.goals)
+                        ))}
+                        · Ассисты/игру: ${fmt(tbMean(
+                            team.map(p=>p.assists)
+                        ))}
+                    </p>
+                </div>
+            `).join('')}
+        </div>
+
+        <p class="muted">
+            Нажми на двух игроков из разных команд,
+            чтобы поменять их местами.
+        </p>
+
+        <div class="controls">
+            <button id="tbCopy">📋 Скопировать для Telegram</button>
+            <span id="tbCopyStatus" aria-live="polite"></span>
+        </div>
+    </section>`;
+
+    root.querySelectorAll('[data-tb-swap]').forEach(el=>{
+        el.onclick = ()=>{
+            const [team,index] =
+                el.dataset.tbSwap.split(':').map(Number);
+
+            if (!tbSelected) {
+                tbSelected = {team,index};
+            } else if (tbSelected.team===team) {
+                tbSelected = tbSelected.index===index
+                    ? null : {team,index};
+            } else {
+                const a = tbSelected;
+
+                [tbTeams[a.team][a.index],tbTeams[team][index]] =
+                    [tbTeams[team][index],tbTeams[a.team][a.index]];
+
+                tbSelected = null;
+            }
+
+            tbRenderResults();
+        };
+    });
+
+    $('tbCopy').onclick = async ()=>{
+        const text = [
+            '⚽ FOOTBALL WEEKLY',
+            tbGame.played_at.split('-').reverse().join('.'),
+            ...tbTeams.map((team,i)=>
+                '\n'+tbIcons[i]+' '+tbNames[i]+'\n'+
+                team.map((p,j)=>
+                    (j+1)+'. '+p.name+
+                    (p.goalkeeper?' 🧤':'')
+                ).join('\n')
+            )
+        ].join('\n');
+
+        try {
+            await navigator.clipboard.writeText(text);
+            $('tbCopyStatus').textContent = 'Скопировано ✓';
+        } catch(error) {
+            const field = document.createElement('textarea');
+            field.value = text;
+            field.rows = 24;
+            field.style.width = '100%';
+            root.appendChild(field);
+            field.select();
+            $('tbCopyStatus').textContent =
+                'Скопируйте выделенный текст вручную.';
+        }
+    };
+}
+
+
 function render(){
  destroyCareerCharts();
     const periodControl = document.querySelector('.period-control');
     if (periodControl) {
-        periodControl.style.display = page === 'form' ? 'none' : '';
+        periodControl.style.display = ['form','teams'].includes(page) ? 'none' : '';
     }
 let r=rows.filter(x=>$('season').value==='all'||x.season===$('season').value||x.played_at.slice(0,4)===$('season').value),p=stats(r),g=group(r,'game_id'),out='';$('title').textContent=pages[page]||'Профиль игрока';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===(page==='profile'?'players':page)));
 if(page==='home'){let months=group(r.map(x=>({...x,month:x.played_at.slice(0,7)})),'month').map(a=>({name:a[0].month,goals:sum(a,'goals')}));out=`<div class="grid">${card('Сыграно игр',g.length)}${card('Игроков',p.length)}${card('Голов',sum(r,'goals'))}${card('Ассистов',sum(r,'assists'))}</div><div class="split"><section><h2>Голы по месяцам</h2>${bars(months,'name','goals')}</section><section><h2>Лучшие ассистенты</h2>${bars([...p].sort((a,b)=>b.assists-a.assists).slice(0,7),'name','assists')}</section></div><div class="split"><section><h2>Бомбардиры</h2>${bars([...p].sort((a,b)=>b.goals-a.goals).slice(0,7),'name','goals')}</section><section><h2>Лидеры по очкам</h2>${bars([...p].sort((a,b)=>b.points-a.points).slice(0,7),'name','points')}</section></div><section><h2>Факты сезона</h2>${[['goals','Лучший бомбардир'],['assists','Лучший ассистент'],['hat','Больше всего хет-триков'],['games','Больше всего игр']].map(([k,l])=>{let x=leader(p,k);return x?`<p>${l}: ${link(x)} — <b>${fmt(x[k])}</b></p>`:''}).join('')}</section>`}
@@ -4250,6 +4904,7 @@ if(page==='achievements')out=awardCatalog();
 if(page==='wrapped')out=wrappedPage(r,p);
 if(page==='form')out=playerFormPage();
 if(page==='registration')out=registrationPage(r);
+if(page==='teams')out=teamBalancerPage();
 if(page==='events')out=leagueEventsPage();
 if(page==='seasonawards')out=seasonAwardsPage();
 if(page==='games')out=gameHistory(r,game);
@@ -4262,6 +4917,7 @@ if(page==='home'){
 }
 $('content').innerHTML=out||'Нет данных';
 if(page==='profile')initCareerCharts(player);
+if(page==='teams')initTeamBalancer();
 enhanceLeaderCards();
 if($('wrappedPlayer')){
  $('wrappedPlayer').onchange=e=>{
@@ -4271,7 +4927,7 @@ if($('wrappedPlayer')){
 }
 if($('rankMin')){$('rankMin').onchange=e=>{rankMin=+e.target.value;render()};$('rankMetric').onchange=e=>{sort=e.target.value;ascending=sort==='autogoals'||sort==='loss';render()};$('rankSearch').oninput=e=>{rankSearch=e.target.value;$('rankResults').innerHTML=rankingTable(p)}}if($('search'))$('search').oninput=e=>document.querySelectorAll('[data-name]').forEach(x=>x.hidden=!x.dataset.name.includes(e.target.value.toLowerCase()));if($('duelA')){const update=()=>{$('comparison').innerHTML=duelDetails(r,p.find(x=>x.player_id===duelA),p.find(x=>x.player_id===duelB))};$('duelA').onchange=e=>{duelA=+e.target.value;update()};$('duelB').onchange=e=>{duelB=+e.target.value;update()};update()}}
 function route(){window.scrollTo(0,0);let [a,b]=location.hash.slice(1).split('/');page=a==='player'?'profile':a==='game'?'games':pages[a]?a:'home';player=a==='player'?+b:null;game=a==='game'?+b:null;render()}
-const navGroups=[['Лига',[['home','⌂','Обзор'],['events','◷','События'],['games','▦','История игр']]],['Аналитика',[['rank','▤','Рейтинги'],['form','↗','Текущая форма'],['registration','⚡','Гонка за местом'],['players','♟','Игроки'],['compare','⇄','Сравнение'],['seasons','▥','Сезоны']]],['Зал славы',[['records','★','Рекорды'],['achievements','◇','Достижения'],['seasonawards','♜','Награды'],['wrapped','ϟ','Wrapped']]]];
+const navGroups=[['Лига',[['home','⌂','Обзор'],['events','◷','События'],['games','▦','История игр'],['teams','⚽','Баланс команд']]],['Аналитика',[['rank','▤','Рейтинги'],['form','↗','Текущая форма'],['registration','⚡','Гонка за местом'],['players','♟','Игроки'],['compare','⇄','Сравнение'],['seasons','▥','Сезоны']]],['Зал славы',[['records','★','Рекорды'],['achievements','◇','Достижения'],['seasonawards','♜','Награды'],['wrapped','ϟ','Wrapped']]]];
 $('nav').innerHTML=navGroups.map(([label,items])=>`<div class="nav-group"><div class="nav-label">${label}</div>${items.map(([k,i,v])=>`<button data-page="${k}"><span class="nav-icon" aria-hidden="true">${i}</span><span>${v}</span></button>`).join('')}</div>`).join('');
 $('nav').onclick=e=>{const b=e.target.closest('button[data-page]');if(b)location.hash=b.dataset.page};$('season').onchange=render;document.addEventListener('click',e=>{if(e.target.dataset.sort){let k=e.target.dataset.sort;ascending=sort===k?!ascending:false;sort=k;render()}});
 fetch('/api/avatars', {cache:'no-store'})

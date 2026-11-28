@@ -193,4 +193,70 @@ async def static_cache_headers(request: Request, call_next):
 
 
 
+
+@app.get("/api/team-games")
+async def team_games():
+    if not app.state.pool:
+        raise HTTPException(503, "Database unavailable")
+
+    async with app.state.pool.acquire() as c:
+        games = await c.fetch("""
+            SELECT
+                g.id AS game_id,
+                g.played_at,
+                COUNT(s.player_id)::int AS player_count,
+                g.played_at >=
+                    (now() AT TIME ZONE 'Europe/Budapest')::date
+                    AS upcoming
+            FROM games g
+            LEFT JOIN game_player_stats s
+                ON s.game_id = g.id
+                AND NOT s.is_reserve
+            GROUP BY g.id, g.played_at
+            ORDER BY g.played_at DESC, g.id DESC
+            LIMIT 30
+        """)
+
+    return JSONResponse(
+        content=jsonable_encoder([dict(g) for g in games]),
+        headers={"Cache-Control": "no-store"}
+    )
+
+
+@app.get("/api/team-games/{game_id}")
+async def team_game_players(game_id: int):
+    if not app.state.pool:
+        raise HTTPException(503, "Database unavailable")
+
+    async with app.state.pool.acquire() as c:
+        game = await c.fetchrow("""
+            SELECT id AS game_id, played_at
+            FROM games
+            WHERE id = $1
+        """, game_id)
+
+        if not game:
+            raise HTTPException(404, "Game not found")
+
+        players = await c.fetch("""
+            SELECT
+                p.id AS player_id,
+                p.name,
+                p.username
+            FROM game_player_stats s
+            JOIN players p ON p.id = s.player_id
+            WHERE s.game_id = $1
+                AND NOT s.is_reserve
+            ORDER BY s.joined_at, p.id
+        """, game_id)
+
+    return JSONResponse(
+        content=jsonable_encoder({
+            "game": dict(game),
+            "players": [dict(p) for p in players]
+        }),
+        headers={"Cache-Control": "no-store"}
+    )
+
+
 app.mount('/',StaticFiles(directory='static',html=True),name='static')

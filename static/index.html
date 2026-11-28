@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101513"><title>Football Weekly — Stats Center</title><link rel="stylesheet" href="style.css?v=2"></head><body>
+<aside><a class="brand" href="#home"><span class="brand-mark">FW</span><span>FOOTBALL<br>WEEKLY<small>STATS CENTER</small></span></a><nav id="nav" aria-label="Разделы сайта"></nav><footer><span class="status-dot"></span> БУДАПЕШТ · FOOTBALL WEEKLY</footer></aside>
+<main><header><div><small class="eyebrow">FOOTBALL WEEKLY / ANALYTICS</small><h1 id="title">Обзор сезона</h1></div><label class="period-control"><small>ПЕРИОД</small><select id="season" aria-label="Период"></select></label></header><div id="content" aria-live="polite">Загрузка статистики…</div></main><script src="app.js?v=2"></script>
+<nav id="mobileNav" aria-label="Мобильная навигация">
+ <button data-route="home">
+  <span>⌂</span><small>Главная</small>
+ </button>
+ <button data-route="rank">
+  <span>▥</span><small>Рейтинг</small>
+ </button>
+ <button data-route="games">
+  <span>▦</span><small>Игры</small>
+ </button>
+ <button data-route="players">
+  <span>♟</span><small>Игроки</small>
+ </button>
+ <button id="mobileMore" aria-expanded="false">
+  <span>☰</span><small>Ещё</small>
+ </button>
+</nav>
+
+<div id="mobileOverlay" hidden></div>
+
+<div id="mobileSheet" hidden>
+ <div class="mobile-handle"></div>
+ <div class="mobile-sheet-heading">
+  <h2>Football Weekly</h2>
+  <button id="mobileClose" aria-label="Закрыть">✕</button>
+ </div>
+
+ <div class="mobile-sheet-label">ЛИГА</div>
+ <button data-route="events">📰 События</button>
+
+ <div class="mobile-sheet-label">АНАЛИТИКА</div>
+ <button data-route="form">🔥 Текущая форма</button>
+ <button data-route="compare">⚔️ Сравнение игроков</button>
+ <button data-route="seasons">📈 Сезоны</button>
+
+ <div class="mobile-sheet-label">ЗАЛ СЛАВЫ</div>
+ <button data-route="records">🏆 Рекорды</button>
+ <button data-route="achievements">🎖️ Достижения</button>
+ <button data-route="seasonawards">👑 Награды</button>
+ <button data-route="wrapped">⚡ Wrapped</button>
+</div>
+
+<script>
+(function(){
+ const nav=document.getElementById('mobileNav');
+ const sheet=document.getElementById('mobileSheet');
+ const overlay=document.getElementById('mobileOverlay');
+ const more=document.getElementById('mobileMore');
+
+ function toggle(open){
+  sheet.hidden=!open;
+  overlay.hidden=!open;
+  more.setAttribute('aria-expanded',String(open));
+  document.body.classList.toggle('mobile-menu-open',open);
+ }
+
+ function update(){
+  let route=location.hash.slice(1).split('/')[0]||'home';
+
+  if(route==='player')route='players';
+  if(route==='game')route='games';
+
+  let found=false;
+
+  nav.querySelectorAll('[data-route]').forEach(button=>{
+   const active=button.dataset.route===route;
+   button.classList.toggle('active',active);
+   if(active){
+    button.setAttribute('aria-current','page');
+    found=true;
+   }else{
+    button.removeAttribute('aria-current');
+   }
+  });
+
+  more.classList.toggle('active',!found);
+
+  sheet.querySelectorAll('[data-route]').forEach(button=>{
+   button.classList.toggle('active',button.dataset.route===route);
+  });
+ }
+
+ function navigate(e){
+  const button=e.target.closest('[data-route]');
+  if(!button)return;
+
+  location.hash=button.dataset.route;
+  toggle(false);
+  window.scrollTo(0,0);
+ }
+
+ nav.addEventListener('click',navigate);
+ sheet.addEventListener('click',navigate);
+
+ more.addEventListener('click',()=>toggle(sheet.hidden));
+
+ document.getElementById('mobileClose')
+  .addEventListener('click',()=>toggle(false));
+
+ overlay.addEventListener('click',()=>toggle(false));
+
+ window.addEventListener('hashchange',()=>{
+  toggle(false);
+  update();
+ });
+
+ window.addEventListener('resize',()=>{
+  if(window.innerWidth>900)toggle(false);
+ });
+
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')toggle(false);
+ });
+
+ update();
+})();
+</script>
+
+</body></html>

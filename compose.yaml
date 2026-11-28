@@ -24,6 +24,8 @@ services:
         max-size: "10m"
         max-file: "3"
 
+    volumes:
+      - /home/sayler/football_data/avatars:/app/static/avatars:ro
     env_file: .env
     ports:
       - '127.0.0.1:8090:8000'

@@ -1,11 +1,73 @@
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let rows=[],page='home',sort='points',ascending=false,player=null,game=null;
-const pages={home:'Обзор сезона',rank:'Рейтинги',players:'Игроки',games:'История игр',records:'Зал славы',compare:'Сравнение',seasons:'Сезоны',achievements:'Достижения',wrapped:'Wrapped',form:'Форма',events:'События',seasonawards:'Награды'};
+const pages={home:'Обзор сезона',rank:'Рейтинги',players:'Игроки',games:'История игр',records:'Зал славы',compare:'Сравнение',seasons:'Сезоны',achievements:'Достижения',wrapped:'Wrapped',form:'Форма',events:'События',seasonawards:'Награды',registration:'Гонка за местом'};
 const sum=(r,k)=>r.reduce((a,b)=>a+(b[k]||0),0), uniq=(r,k)=>new Set(r.map(x=>x[k])).size, fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
 function group(r,k){let m=new Map;for(let x of r){if(!m.has(x[k]))m.set(x[k],[]);m.get(x[k]).push(x)}return [...m.values()]}
 function stats(r){return group(r,'player_id').map(a=>{let n=a.length,w=a.filter(x=>x.points===3).length,v=a.filter(x=>[0,1,3].includes(x.points)).length;return {...a[0],games:n,goals:sum(a,'goals'),assists:sum(a,'assists'),ga:sum(a,'goals')+sum(a,'assists'),points:sum(a,'points'),pts:sum(a,'pts'),wins:w,second:a.filter(x=>x.points===1).length,loss:a.filter(x=>x.points===0).length,unknown:n-v,rate:v?100*w/v:null,eff:(sum(a,'goals')+sum(a,'assists'))/n,autogoals:sum(a,'autogoals'),hat:a.filter(x=>x.goals>=3).length}})}
 const card=(label,value,sub='')=>`<div class="card"><p>${label}</p><strong>${esc(value)}</strong><p>${sub}</p></div>`;
-const link=p=>`<a href="#player/${p.player_id}">${esc(p.name)}</a>`;
+
+const avatarColors = [
+    ['#344e38','#c5f76b'],
+    ['#254b63','#91d5ff'],
+    ['#493b66','#d4b5ff'],
+    ['#63482c','#ffcf8b'],
+    ['#603b48','#ffb1ca'],
+    ['#285653','#91e5d8'],
+    ['#514b2c','#f5e28b'],
+    ['#384560','#b3c5ff'],
+    ['#563d2e','#ffc29b'],
+    ['#3e5055','#c0e2e9']
+];
+
+function playerInitials(name) {
+    const parts = String(name || '?').trim().split(/\s+/);
+    return parts.length > 1
+        ? (parts[0][0] + parts[1][0]).toUpperCase()
+        : parts[0].slice(0,2).toUpperCase();
+}
+
+let availableAvatars = {};
+
+function avatarUrl(id) {
+    const version = availableAvatars[id];
+    return version
+        ? `/avatars/${Number(id)}.jpg?v=${version}`
+        : null;
+}
+
+function playerAvatar(p, size=36) {
+    const id = Number(p.player_id);
+    const [bg,fg] = avatarColors[
+        Math.abs(id || 0) % avatarColors.length
+    ];
+
+    return `
+        <span class="player-avatar"
+              style="--avatar-size:${size}px;--avatar-bg:${bg};--avatar-fg:${fg}"
+              aria-hidden="true">
+            <span class="player-avatar-initials">
+                ${esc(playerInitials(p.name))}
+            </span>
+            ${Number.isInteger(id) && id > 0 && avatarUrl(id) ? `
+                <img
+                    src="${avatarUrl(id)}"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    onerror="this.remove()"
+                >
+            ` : ''}
+        </span>
+    `;
+}
+
+const link=p=>`
+    <a class="player-link" href="#player/${p.player_id}">
+        ${playerAvatar(p,32)}
+        <span>${esc(p.name)}</span>
+    </a>
+`;
+
 function bars(a,label,key){let max=Math.max(1,...a.map(x=>x[key]));return a.map(x=>`<div class="barrow"><span>${esc(x[label])}</span><div class="track"><div class="fill" style="width:${100*x[key]/max}%"></div></div><b>${fmt(x[key])}</b></div>`).join('')||'Нет данных'}
 let rankMin=1,rankSearch='';
 const cols={games:'Игры',points:'Очки',goals:'Голы',assists:'Ассисты',ga:'Г+А',wins:'1-е',second:'2-е',loss:'3-е',unknown:'Неопр.',rate:'Победы %',eff:'Г+А / игра',pts:'PTS',autogoals:'Автоголы'};
@@ -463,6 +525,73 @@ function duelPage(p){
  const opts=id=>list.map(x=>`<option value="${x.player_id}" ${x.player_id===id?'selected':''}>${esc(x.name)}</option>`).join('');
  return `<section><h2>Дуэль игроков</h2><div class="controls"><label>Первый игрок <select id="duelA">${opts(duelA)}</select></label><label>Второй игрок <select id="duelB">${opts(duelB)}</select></label></div></section><div id="comparison"></div>`;
 }
+
+function duelPlayerCard(p, side) {
+    return `
+        <div class="duel-player-card duel-player-${side}">
+            <div class="duel-player-label">
+                Игрок ${side === 'left' ? '1' : '2'}
+            </div>
+
+            <a class="duel-player-photo"
+               href="#player/${p.player_id}">
+                ${playerAvatar(p,144)}
+            </a>
+
+            <h2>
+                <a href="#player/${p.player_id}">
+                    ${esc(p.name)}
+                </a>
+            </h2>
+
+            <p class="duel-player-username">
+                ${esc(p.username ? '@'+p.username.replace(/^@/,'') : '')}
+            </p>
+
+            <div class="duel-player-score">
+                <strong>${fmt(p.ga)}</strong>
+                <span>Голы + ассисты</span>
+            </div>
+
+            <div class="duel-player-stats">
+                ${[
+                    ['Игры',p.games],
+                    ['Голы',p.goals],
+                    ['Ассисты',p.assists],
+                    ['Г+А за игру',fmt(p.eff)],
+                    ['Очки',p.points],
+                    ['Победы',p.rate===null?'—':fmt(p.rate)+'%']
+                ].map(([label,value])=>`
+                    <div>
+                        <strong>${esc(value)}</strong>
+                        <span>${label}</span>
+                    </div>
+                `).join('')}
+            </div>
+
+            <a class="duel-profile-link"
+               href="#player/${p.player_id}">
+                Профиль игрока →
+            </a>
+        </div>
+    `;
+}
+
+function duelHero(a,b) {
+    return `
+        <div class="duel-hero">
+            ${duelPlayerCard(a,'left')}
+
+            <div class="duel-versus">
+                <span>VS</span>
+            </div>
+
+            ${duelPlayerCard(b,'right')}
+        </div>
+    `;
+}
+
+
 function duelDetails(r,a,b){
  if(!a||!b||a.player_id===b.player_id)return '<section>Выберите двух разных игроков.</section>';
  const ar=r.filter(x=>x.player_id===a.player_id),br=r.filter(x=>x.player_id===b.player_id);
@@ -494,7 +623,7 @@ function duelDetails(r,a,b){
   };
  }
 
- return section('Общая статистика',metrics([['Игры','games'],['Очки','points'],['Голы','goals'],['Ассисты','assists'],['Г+А','ga'],['Победы','wins'],['Хет-трики','hat'],['Автоголы','autogoals',true]]),'Зеленый — первый игрок, голубой — второй. Для автоголов меньше — лучше.')+
+ return duelHero(a,b)+section('Общая статистика',metrics([['Игры','games'],['Очки','points'],['Голы','goals'],['Ассисты','assists'],['Г+А','ga'],['Победы','wins'],['Хет-трики','hat'],['Автоголы','autogoals',true]]),'Зеленый — первый игрок, голубой — второй. Для автоголов меньше — лучше.')+
  section('Эффективность',metrics([['Голов за игру','goalAvg'],['Ассистов за игру','assistAvg'],['Г+А за игру','eff'],['Очков за игру','pointAvg'],['Процент побед','rate',false,'%']]))+
  section('Личные рекорды',metrics([['Максимум голов','maxGoals'],['Максимум ассистов','maxAssists'],['Максимум Г+А','maxGA']]))+
  (shared.length?section(`Совместные игровые дни · ${shared.length}`,metrics([['Голы','goals'],['Ассисты','assists'],['Г+А','ga'],['Очки','points'],['Победы','wins']],stats(shared)[0],stats(other)[0]),'Участие в одном игровом дне не означает игру в одной команде или друг против друга.')+`<section><h2>История совместных игр</h2><div class="tablewrap"><table><thead><tr><th>Дата</th><th>${esc(a.name)} · Г+А</th><th>${esc(b.name)} · Г+А</th></tr></thead><tbody>${shared.map(z=>{const t=bm.get(z.game_id);return `<tr><td><a href="#game/${z.game_id}">${esc(z.played_at)}</a></td><td>${fmt(z.goals)} + ${fmt(z.assists)}</td><td>${fmt(t.goals)} + ${fmt(t.assists)}</td></tr>`}).join('')}</tbody></table></div></section>`:'<section><h2>Совместные игровые дни</h2><p>Нет совместных игр в выбранном периоде.</p></section>')+
@@ -889,6 +1018,9 @@ function wrappedDetails(r,p,id){
   <p style="letter-spacing:5px;color:#a3e635">
    FOOTBALL WEEKLY
   </p>
+  <div class="wrapped-player-photo">
+   ${playerAvatar(x,160)}
+  </div>
   <div style="font-size:clamp(36px,7vw,86px);
    font-weight:900;line-height:1.1;margin:24px 0">
    ${esc(x.name)}
@@ -2859,7 +2991,60 @@ function wrappedExportButtons(){
  </section>`;
 }
 
-function createWrappedImage(){
+
+async function loadWrappedAvatar(id) {
+    const url = avatarUrl(id);
+    if (!url) return null;
+
+    return new Promise(resolve => {
+        const img = new Image();
+
+        const timeout = setTimeout(
+            () => resolve(null), 5000
+        );
+
+        img.onload = () => {
+            clearTimeout(timeout);
+            resolve(img);
+        };
+
+        img.onerror = () => {
+            clearTimeout(timeout);
+            resolve(null);
+        };
+
+        img.src = url;
+    });
+}
+
+function drawWrappedAvatar(ctx,img,x,y,radius) {
+    const size = Math.min(
+        img.naturalWidth,
+        img.naturalHeight
+    );
+
+    if (!size) return;
+
+    const sx = (img.naturalWidth-size)/2;
+    const sy = (img.naturalHeight-size)/2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x,y,radius,0,Math.PI*2);
+    ctx.clip();
+
+    ctx.drawImage(
+        img,
+        sx,sy,size,size,
+        x-radius,y-radius,
+        radius*2,radius*2
+    );
+
+    ctx.restore();
+}
+
+
+async function createWrappedImage(){
  const period=$('season').value;
 
  const r=rows.filter(x=>
@@ -3008,23 +3193,34 @@ function createWrappedImage(){
 
  text('WRAPPED',1016,112,25,accent,800,'right');
 
+
  // Аватар
 
- const initials=x.name.trim().split(/\s+/)
-  .slice(0,2)
-  .map(s=>Array.from(s)[0]||'')
-  .join('')
-  .toUpperCase();
+ const avatarImage = await loadWrappedAvatar(x.player_id);
+
+ const [avatarBg,avatarFg] = avatarColors[
+    Math.abs(Number(x.player_id)||0) % avatarColors.length
+ ];
 
  ctx.beginPath();
  ctx.arc(540,255,68,0,Math.PI*2);
- ctx.fillStyle='#c5f76b18';
+ ctx.fillStyle=avatarBg;
  ctx.fill();
+
+ if (avatarImage) {
+    drawWrappedAvatar(ctx,avatarImage,540,255,68);
+ } else {
+    text(
+        playerInitials(x.name),
+        540,274,52,avatarFg,800,'center'
+    );
+ }
+
+ ctx.beginPath();
+ ctx.arc(540,255,68,0,Math.PI*2);
  ctx.strokeStyle=accent;
  ctx.lineWidth=3;
  ctx.stroke();
-
- text(initials,540,274,52,accent,800,'center');
 
  // Имя и период
 
@@ -3134,7 +3330,7 @@ async function exportWrapped(share=false){
  if(status)status.textContent='Создаем карточку…';
 
  try{
-  const {canvas,filename}=createWrappedImage();
+  const {canvas,filename}=await createWrappedImage();
 
   const blob=await new Promise((resolve,reject)=>{
    canvas.toBlob(b=>{
@@ -3189,14 +3385,871 @@ async function exportWrapped(share=false){
 }
 
 
-function render(){let r=rows.filter(x=>$('season').value==='all'||x.season===$('season').value||x.played_at.slice(0,4)===$('season').value),p=stats(r),g=group(r,'game_id'),out='';$('title').textContent=pages[page]||'Профиль игрока';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===(page==='profile'?'players':page)));
+
+let registrationMin = 5;
+let registrationMetric = 'avg';
+let registrationGame = null;
+
+function registrationData(r) {
+    const result = [];
+
+    for (const match of group(r, 'game_id')) {
+        // Старые даты содержат восстановленные timestamps.
+        if (match[0].played_at < '2025-12-16') continue;
+
+        const queue = match.filter(x => {
+            if (!x.joined_at) return false;
+
+            const name = x.name.trim().toLowerCase();
+            if (name === 'павел федотов' ||
+                name === 'pavel fedotov') return false;
+
+            const t = Date.parse(x.joined_at);
+            if (!Number.isFinite(t)) return false;
+
+            const day = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Europe/Budapest',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(new Date(t));
+
+            const part = type =>
+                day.find(p => p.type === type).value;
+
+            const localDate =
+                `${part('year')}-${part('month')}-${part('day')}`;
+
+            const daysBefore =
+                (Date.parse(x.played_at) - Date.parse(localDate))
+                / 86400000;
+
+            return daysBefore >= 0 && daysBefore <= 3;
+        }).sort((a,b) =>
+            Date.parse(a.joined_at) - Date.parse(b.joined_at) ||
+            a.player_id - b.player_id
+        );
+
+        if (queue.length < 3) continue;
+
+        const times = queue.map(x => Date.parse(x.joined_at));
+
+        // Исключаем игры с одинаковыми массовыми timestamps.
+        if (new Set(times).size < times.length / 2) continue;
+
+        const first = times[0];
+
+        queue.forEach((x,i) => {
+            const position = times.indexOf(times[i]) + 1;
+
+            result.push({
+                ...x,
+                position,
+                delay: (times[i] - first) / 1000,
+                queueSize: queue.length
+            });
+        });
+    }
+
+    return result;
+}
+
+
+function registrationMedian(values) {
+    const a = [...values].sort((a,b)=>a-b);
+    if (!a.length) return null;
+    const mid = Math.floor(a.length/2);
+    return a.length%2
+        ? a[mid]
+        : (a[mid-1]+a[mid])/2;
+}
+
+function registrationStats(data) {
+    return group(data,'player_id').map(a => {
+        const n = a.length;
+        const positions = a.map(x=>x.position);
+        const delays = a.map(x=>x.delay);
+        const positiveDelays = a
+            .filter(x=>x.position>1)
+            .map(x=>x.delay);
+
+        const top3 = a.filter(x=>x.position<=3).length;
+        const top5 = a.filter(x=>x.position<=5).length;
+
+        return {
+            ...a[0],
+            count:n,
+            avg:sum(a,'position')/n,
+            median:registrationMedian(positions),
+            first:a.filter(x=>x.position===1).length,
+            top3,
+            top5,
+            top3Rate:100*top3/n,
+            top5Rate:100*top5/n,
+            delayAvg:sum(a,'delay')/n,
+            delayMedian:registrationMedian(delays),
+            delayBest:positiveDelays.length
+                ? Math.min(...positiveDelays)
+                : null
+        };
+    });
+}
+
+function registrationValue(key,value) {
+    if (value===null || value===undefined) return '—';
+    if (key.startsWith('delay')) return registrationTime(value);
+    if (key.endsWith('Rate')) return fmt(value)+'%';
+    return fmt(value);
+}
+
+function registrationTime(seconds) {
+    if (seconds < 60) return fmt(seconds)+' с';
+    if (seconds < 3600) return fmt(seconds/60)+' мин';
+    return fmt(seconds/3600)+' ч';
+}
+
+function registrationPage(r) {
+    const data = registrationData(r);
+    const descending = ['first','top3','top5','top3Rate','top5Rate'].includes(registrationMetric);
+
+    const ranked = registrationStats(data)
+        .filter(x=>x.count>=registrationMin && x[registrationMetric]!==null)
+        .sort((a,b)=>
+            (descending ? -1 : 1) *
+            (a[registrationMetric]-b[registrationMetric]) ||
+            a.avg-b.avg ||
+            b.count-a.count ||
+            a.name.localeCompare(b.name)
+        );
+
+    const matches = group(data,'game_id')
+        .sort((a,b)=>
+            b[0].played_at.localeCompare(a[0].played_at)
+        );
+
+    if (!matches.some(a=>a[0].game_id===registrationGame)) {
+        registrationGame = matches[0]?.[0].game_id ?? null;
+    }
+
+    const selected = matches.find(
+        a=>a[0].game_id===registrationGame
+    ) || [];
+
+    const metrics = {
+        avg:'Средняя позиция',
+        median:'Медианная позиция',
+        first:'Первые места',
+        top3:'Попадания в топ-3',
+        top5:'Попадания в топ-5',
+        top3Rate:'Доля попаданий в топ-3',
+        top5Rate:'Доля попаданий в топ-5',
+        delayAvg:'Среднее отставание',
+        delayMedian:'Медианное отставание',
+        delayBest:'Минимальное отставание'
+    };
+
+    return `
+    <section>
+        <h2>🏁 Гонка за местом</h2>
+        <p>Историческая статистика по сохранившимся записям
+        в основном составе.</p>
+        <div class="grid">
+            ${card('Игровые дни',matches.length)}
+            ${card('Регистрации',data.length)}
+            ${card('Игроки',uniq(data,'player_id'))}
+        </div>
+    </section>
+
+    <section>
+        <h2>Рейтинг регистрации</h2>
+
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px">
+            <label>Минимум регистраций
+                <select onchange="registrationMin=+this.value;render()">
+                    ${[1,3,5,10,20].map(n=>
+                        `<option value="${n}" ${n===registrationMin?'selected':''}>${n}</option>`
+                    ).join('')}
+                </select>
+            </label>
+
+            <label>Показатель
+                <select onchange="registrationMetric=this.value;render()">
+                    ${Object.entries(metrics).map(([k,v])=>
+                        `<option value="${k}" ${k===registrationMetric?'selected':''}>${v}</option>`
+                    ).join('')}
+                </select>
+            </label>
+        </div>
+
+        <div class="grid" style="margin-bottom:24px">
+            ${ranked.slice(0,3).map((x,i)=>`
+                <div class="card">
+                    <p>${['🥇','🥈','🥉'][i]} ${i+1} место</p>
+                    <h3>${link(x)}</h3>
+                    <strong>${
+                        registrationValue(registrationMetric,x[registrationMetric])
+                    }</strong>
+                    <p>${metrics[registrationMetric]}</p>
+                    <p>${x.count} регистраций</p>
+                </div>
+            `).join('')}
+        </div>
+
+        <div style="overflow-x:auto">
+        <table>
+            <thead><tr>
+                
+                <th>Место</th>
+                <th>Игрок</th>
+                <th>Записей</th>
+                ${[
+                    ['avg','Средняя позиция','Среднее место в очереди'],
+                    ['median','Медианная позиция','Центральное значение всех позиций'],
+                    ['first','Первые места','Количество первых мест'],
+                    ['top3','Топ-3','Количество попаданий в первую тройку'],
+                    ['top3Rate','Топ-3, %','Доля попаданий в первую тройку'],
+                    ['top5','Топ-5','Количество попаданий в первую пятерку'],
+                    ['top5Rate','Топ-5, %','Доля попаданий в первую пятерку'],
+                    ['delayAvg','Среднее отставание','Среднее время после первого игрока'],
+                    ['delayMedian','Медианное отставание','Типичное отставание, менее чувствительное к поздним записям'],
+                    ['delayBest','Мин. отставание','Минимальное отставание без первых мест']
+                ].map(([k,label,tip])=>`
+                    <th title="${tip}"
+                        onclick="registrationMetric='${k}';render()"
+                        style="cursor:pointer;${registrationMetric===k?'color:#c4f56b;background:#34442d':''}">
+                        ${label}${registrationMetric===k?' ↓':''}
+                    </th>
+                `).join('')}
+            </tr></thead>
+            <tbody>
+                ${ranked.map((x,i)=>`
+                    <tr>
+                        <td>${i+1}</td>
+                        <td>${link(x)}</td>
+                        <td>${x.count}</td>
+                        
+                        ${[
+                            'avg','median','first','top3','top3Rate',
+                            'top5','top5Rate','delayAvg','delayMedian','delayBest'
+                        ].map(k=>`
+                            <td style="${registrationMetric===k?'color:#c4f56b;font-weight:700;background:rgba(196,245,107,.05)':''}">
+                                ${registrationValue(k,x[k])}
+                            </td>
+                        `).join('')}
+                    </tr>
+                `).join('')}
+            </tbody>
+        </table>
+        ${ranked.length?'':'<p>Недостаточно данных для рейтинга.</p>'}
+        </div>
+    </section>
+
+    <section>
+        <h2>Очередь записи на игру</h2>
+
+        <select onchange="registrationGame=+this.value;render()">
+            ${matches.map(a=>`
+                <option value="${a[0].game_id}"
+                    ${a[0].game_id===registrationGame?'selected':''}>
+                    ${esc(a[0].played_at)} · ${a.length} игроков
+                </option>
+            `).join('')}
+        </select>
+
+        <div style="overflow-x:auto;margin-top:18px">
+            <table>
+                <thead><tr>
+                    <th>Позиция</th>
+                    <th>Игрок</th>
+                    <th>Время записи</th>
+                    <th>Отставание</th>
+                </tr></thead>
+                <tbody>
+                    ${selected.map(x=>`
+                        <tr>
+                            <td>${x.position}</td>
+                            <td>${link(x)}</td>
+                            <td>${new Date(x.joined_at).toLocaleTimeString('ru-RU',{
+                                timeZone:'Europe/Budapest',
+                                hour:'2-digit',
+                                minute:'2-digit',
+                                second:'2-digit',
+                                fractionalSecondDigits:3
+                            })}</td>
+                            <td>${x.delay===0?'Первый':registrationTime(x.delay)}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section>
+        <h2>О методике</h2>
+        <p>Статистика доступна с 16 декабря 2025 года.
+        Учитываются сохранившиеся записи игроков основного состава.
+        Предварительная запись Павла Федотова исключена.
+        Отставание рассчитывается относительно первого
+        сохранившегося участника очереди, а не открытия регистрации.</p>
+        <p>Отмены, переходы из резерва и ручное добавление
+        могут влиять на исторические результаты.
+        Время отображается по Будапешту.</p>
+    </section>`;
+}
+
+function profileRegistration(r,id) {
+    const data = registrationData(r)
+        .filter(x=>x.player_id===id);
+
+    const x = registrationStats(data)[0];
+    if (!x) return '';
+
+    return `
+    <section>
+        <h2>🏁 Статистика регистрации</h2>
+        <div class="grid">
+            ${card('Регистрации',x.count)}
+            ${card('Средняя позиция',fmt(x.avg))}
+            ${card('Медианная позиция',fmt(x.median))}
+            ${card('Первые места',x.first)}
+            ${card('Попадания в топ-3',x.top3)}
+            ${card('Доля попаданий в топ-3',fmt(x.top3Rate)+'%')}
+            ${card('Попадания в топ-5',x.top5)}
+            ${card('Доля попаданий в топ-5',fmt(x.top5Rate)+'%')}
+            ${card('Медианное отставание',registrationValue('delayMedian',x.delayMedian))}
+            ${card('Минимальное отставание',registrationValue('delayBest',x.delayBest))}
+            ${card('Среднее отставание',registrationTime(x.delayAvg))}
+        </div>
+        <p>По сохранившимся записям за выбранный период.</p>
+        <a href="#registration">Общий рейтинг регистрации →</a>
+    </section>`;
+}
+
+
+
+function enhanceLeaderCards() {
+    const pagesWithLeaders = [
+        'home',
+        'rank',
+        'records',
+        'form',
+        'registration',
+        'seasonawards'
+    ];
+
+    if (!pagesWithLeaders.includes(page)) return;
+
+    const root = document.getElementById('content');
+    if (!root) return;
+
+    root.querySelectorAll('.card').forEach(card => {
+        const heading = card.querySelector('h2,h3,h4');
+        if (!heading) return;
+
+        const playerLink = heading.querySelector('.player-link');
+        if (!playerLink) return;
+
+        const avatar = playerLink.querySelector('.player-avatar');
+        if (!avatar) return;
+
+        card.classList.add('leader-player-card');
+        heading.classList.add('leader-player-heading');
+
+        const text = card.textContent.trim();
+
+        if (text.includes('🥇')) {
+            card.classList.add('leader-gold');
+        } else if (text.includes('🥈')) {
+            card.classList.add('leader-silver');
+        } else if (text.includes('🥉')) {
+            card.classList.add('leader-bronze');
+        }
+    });
+}
+
+
+
+/* INTERACTIVE CAREER CHARTS */
+
+let careerCharts = [];
+let careerChartWindow = 5;
+let careerChartScope = 'all';
+
+function destroyCareerCharts() {
+    careerCharts.forEach(chart => chart.destroy());
+    careerCharts = [];
+}
+
+function careerChartsBlock(id) {
+    const games = rows.filter(x=>x.player_id===id);
+
+    if (!games.length) return '';
+
+    const chartCard = (id,title,note='') => `
+        <div class="card career-chart-card">
+            <h3>${title}</h3>
+            ${note ? `<p class="muted">${note}</p>` : ''}
+            <div class="career-chart-canvas">
+                <canvas id="${id}" role="img"
+                    aria-label="${title}"></canvas>
+            </div>
+        </div>
+    `;
+
+    return `
+        <section id="careerChartsBlock">
+            <h2>📊 Графики карьеры</h2>
+
+            <div class="controls">
+                <label>Период
+                    <select id="careerChartScope">
+                        <option value="all"
+                            ${careerChartScope==='all'?'selected':''}>
+                            Вся карьера
+                        </option>
+                        <option value="period"
+                            ${careerChartScope==='period'?'selected':''}>
+                            Выбранный период
+                        </option>
+                    </select>
+                </label>
+
+                <label>Окно текущей формы
+                    <select id="careerChartWindow">
+                        ${[3,5,10].map(n=>`
+                            <option value="${n}"
+                                ${n===careerChartWindow?'selected':''}>
+                                ${n} игр
+                            </option>
+                        `).join('')}
+                    </select>
+                </label>
+            </div>
+
+            <div id="careerChartsEmpty" hidden>
+                Нет игр за выбранный период.
+            </div>
+
+            <div class="career-charts-grid" id="careerChartsGrid">
+
+                ${chartCard(
+                    'chartPerformance',
+                    '⚽ Результативность по играм',
+                    'Голы и ассисты за каждый игровой день'
+                )}
+
+                ${chartCard(
+                    'chartCumulative',
+                    '📈 Накопительная статистика',
+                    'Общее количество результативных действий'
+                )}
+
+                ${chartCard(
+                    'chartForm',
+                    '🔥 Динамика формы',
+                    'Средняя результативность за последние игры'
+                )}
+
+                ${chartCard(
+                    'chartWins',
+                    '🏆 Процент побед',
+                    'Накопительный процент побед'
+                )}
+
+                ${chartCard(
+                    'chartAttendance',
+                    '📅 Активность по месяцам',
+                    'Количество сыгранных игровых дней'
+                )}
+
+                ${chartCard(
+                    'chartPlaces',
+                    '🥇 Распределение мест',
+                    'Результаты всех сыгранных игр за период'
+                )}
+
+            </div>
+
+            <p class="muted">
+                Нажми на название показателя в легенде,
+                чтобы скрыть или вернуть его на график.
+            </p>
+        </section>
+    `;
+}
+
+
+let chartLibraryPromise = null;
+
+function loadChartLibrary() {
+    if (typeof Chart !== 'undefined') {
+        return Promise.resolve();
+    }
+
+    if (chartLibraryPromise) {
+        return chartLibraryPromise;
+    }
+
+    chartLibraryPromise = new Promise((resolve,reject)=>{
+        const script = document.createElement('script');
+
+        script.src='/vendor/chart.umd.js';
+        script.async=true;
+
+        script.onload=()=>{
+            if (typeof Chart !== 'undefined') {
+                resolve();
+            } else {
+                script.remove();
+                reject(new Error('Chart.js unavailable'));
+            }
+        };
+
+        script.onerror=()=>{
+            script.remove();
+            reject(new Error('Chart.js loading failed'));
+        };
+
+        document.head.appendChild(script);
+    }).catch(error=>{
+        chartLibraryPromise=null;
+        throw error;
+    });
+
+    return chartLibraryPromise;
+}
+
+
+async function initCareerCharts(id) {
+    destroyCareerCharts();
+
+    if (!$('careerChartsBlock')) return;
+
+    const block = $('careerChartsBlock');
+
+    if (typeof Chart === 'undefined') {
+        $('careerChartsGrid').hidden = true;
+        $('careerChartsEmpty').hidden = false;
+        $('careerChartsEmpty').textContent =
+            'Загрузка графиков…';
+
+        try {
+            await loadChartLibrary();
+        } catch(error) {
+            if ($('careerChartsBlock') === block) {
+                $('careerChartsEmpty').textContent =
+                    'Не удалось загрузить библиотеку графиков.';
+            }
+            return;
+        }
+    }
+
+    if (page !== 'profile' ||
+        player !== id ||
+        $('careerChartsBlock') !== block) return;
+
+    $('careerChartsEmpty').textContent =
+        'Нет игр за выбранный период.';
+
+    const period = $('season').value;
+
+    const a = rows.filter(x=>
+        x.player_id===id &&
+        (
+            careerChartScope==='all' ||
+            period==='all' ||
+            x.season===period ||
+            x.played_at.slice(0,4)===period
+        )
+    ).sort((a,b)=>
+        a.played_at.localeCompare(b.played_at) ||
+        a.game_id-b.game_id
+    );
+
+    $('careerChartScope').onchange = e=>{
+        careerChartScope=e.target.value;
+        initCareerCharts(id);
+    };
+
+    $('careerChartWindow').onchange = e=>{
+        careerChartWindow=+e.target.value;
+        initCareerCharts(id);
+    };
+
+    $('careerChartsGrid').hidden = !a.length;
+    $('careerChartsEmpty').hidden = !!a.length;
+
+    if (!a.length) return;
+
+    const green='#c5f76b';
+    const blue='#60a5fa';
+    const purple='#c084fc';
+    const gold='#fbbf24';
+    const silver='#cbd5e1';
+    const bronze='#dba477';
+
+    const labels=a.map(x=>
+        x.played_at.split('-').reverse().join('.')
+    );
+
+    const goals=a.map(x=>x.goals||0);
+    const assists=a.map(x=>x.assists||0);
+    const ga=a.map((x,i)=>goals[i]+assists[i]);
+
+    const cumulative = values=>{
+        let total=0;
+        return values.map(value=>total+=value);
+    };
+
+    const rolling = values=>values.map((value,i)=>{
+        if(i+1<careerChartWindow)return null;
+
+        const window=values.slice(
+            i+1-careerChartWindow,i+1
+        );
+
+        return window.reduce((s,n)=>s+n,0)/window.length;
+    });
+
+    let wins=0;
+    let validGames=0;
+
+    const winRate=a.map(x=>{
+        if([0,1,3].includes(x.points)){
+            validGames++;
+            if(x.points===3)wins++;
+        }
+
+        return validGames ? 100*wins/validGames : null;
+    });
+
+    // Месяцы, включая месяцы без игр
+
+    const monthCounts=new Map();
+
+    a.forEach(x=>{
+        const month=x.played_at.slice(0,7);
+        monthCounts.set(month,(monthCounts.get(month)||0)+1);
+    });
+
+    const months=[];
+    const first=a[0].played_at.slice(0,7);
+    const last=a[a.length-1].played_at.slice(0,7);
+
+    let cursor=new Date(first+'-01T12:00:00');
+
+    while(true){
+        const month=cursor.getFullYear()+'-'+
+            String(cursor.getMonth()+1).padStart(2,'0');
+
+        if(month>last)break;
+
+        months.push(month);
+        cursor.setMonth(cursor.getMonth()+1);
+    }
+
+    const line=(label,data,color,fill=false)=>({
+        label,
+        data,
+        borderColor:color,
+        backgroundColor:color+'18',
+        borderWidth:2.5,
+        pointRadius:a.length>40?0:3,
+        pointHoverRadius:6,
+        tension:0.25,
+        fill,
+        spanGaps:false
+    });
+
+    const bar=(label,data,color)=>({
+        label,
+        data,
+        backgroundColor:color+'bb',
+        borderColor:color,
+        borderWidth:1,
+        borderRadius:4,
+        maxBarThickness:32
+    });
+
+    function makeChart(id,type,labels,datasets,extra={}){
+        const canvas=$(id);
+        if(!canvas)return;
+
+        const options={
+            responsive:true,
+            maintainAspectRatio:false,
+            animation:{
+                duration:window.matchMedia(
+                    '(prefers-reduced-motion: reduce)'
+                ).matches?0:350
+            },
+            color:'#b7c4ba',
+            interaction:{
+                mode:'index',
+                intersect:false
+            },
+            plugins:{
+                legend:{
+                    position:'bottom',
+                    labels:{
+                        color:'#b7c4ba',
+                        usePointStyle:true,
+                        padding:18
+                    }
+                },
+                tooltip:{
+                    backgroundColor:'#101a14',
+                    titleColor:'#f2f5f0',
+                    bodyColor:'#dce5dd',
+                    borderColor:'#435648',
+                    borderWidth:1,
+                    padding:12,
+                    callbacks:{
+                        label:ctx=>{
+                            const value=ctx.parsed.y ??
+                                ctx.parsed;
+
+                            return ctx.dataset.label+
+                                ': '+fmt(value)+
+                                (extra.percent?'%':'');
+                        }
+                    }
+                }
+            },
+            scales:{
+                x:{
+                    grid:{display:false},
+                    ticks:{
+                        color:'#92a096',
+                        maxTicksLimit:8,
+                        maxRotation:0
+                    }
+                },
+                y:{
+                    beginAtZero:true,
+                    grid:{color:'#ffffff0c'},
+                    ticks:{
+                        color:'#92a096',
+                        ...(extra.percent?{
+                            callback:value=>value+'%'
+                        }:extra.decimal?{}:{precision:0})
+                    },
+                    ...(extra.percent?{max:100}:{})
+                }
+            }
+        };
+
+        if(extra.stacked){
+            options.scales.x.stacked=true;
+            options.scales.y.stacked=true;
+        }
+
+        if(type==='doughnut'){
+            delete options.scales;
+            options.cutout='68%';
+            options.interaction={
+                mode:'nearest',
+                intersect:true
+            };
+
+            options.plugins.tooltip.callbacks.label=ctx=>{
+                const total=ctx.dataset.data.reduce(
+                    (s,n)=>s+n,0
+                );
+
+                return ctx.label+': '+ctx.raw+
+                    ' ('+fmt(total?100*ctx.raw/total:0)+'%)';
+            };
+        }
+
+        careerCharts.push(new Chart(canvas,{
+            type,
+            data:{labels,datasets},
+            options
+        }));
+    }
+
+    makeChart('chartPerformance','bar',labels,[
+        bar('Голы',goals,green),
+        bar('Ассисты',assists,blue)
+    ],{stacked:true});
+
+    makeChart('chartCumulative','line',labels,[
+        line('Голы',cumulative(goals),green),
+        line('Ассисты',cumulative(assists),blue),
+        line('Г+А',cumulative(ga),purple)
+    ]);
+
+    makeChart('chartForm','line',labels,[
+        line('Г+А за игру',rolling(ga),green,true),
+        line('Голов за игру',rolling(goals),gold),
+        line('Ассистов за игру',rolling(assists),blue)
+    ],{decimal:true});
+
+    makeChart('chartWins','line',labels,[
+        line('Процент побед',winRate,green,true)
+    ],{percent:true});
+
+    makeChart('chartAttendance','bar',months,[
+        bar('Игры',months.map(m=>monthCounts.get(m)||0),blue)
+    ]);
+
+    makeChart('chartPlaces','doughnut',[
+        'Первое место',
+        'Второе место',
+        'Третье место',
+        'Не определено'
+    ],[{
+        label:'Игры',
+        data:[
+            a.filter(x=>x.points===3).length,
+            a.filter(x=>x.points===1).length,
+            a.filter(x=>x.points===0).length,
+            a.filter(x=>![0,1,3].includes(x.points)).length
+        ],
+        backgroundColor:[gold,silver,bronze,'#64748b'],
+        borderColor:'#1c2521',
+        borderWidth:4,
+        hoverOffset:8
+    }]);
+
+    if(a.length<careerChartWindow){
+        const canvas=$('chartForm');
+        const note=canvas.closest('.career-chart-card')
+            .querySelector('.muted');
+
+        note.textContent=
+            `Для расчета нужно минимум ${careerChartWindow} игр.`;
+    }else{
+        $('chartForm').closest('.career-chart-card')
+            .querySelector('.muted').textContent=
+            `Скользящая средняя за ${careerChartWindow} игр`;
+    }
+}
+
+
+function render(){
+ destroyCareerCharts();
+    const periodControl = document.querySelector('.period-control');
+    if (periodControl) {
+        periodControl.style.display = page === 'form' ? 'none' : '';
+    }
+let r=rows.filter(x=>$('season').value==='all'||x.season===$('season').value||x.played_at.slice(0,4)===$('season').value),p=stats(r),g=group(r,'game_id'),out='';$('title').textContent=pages[page]||'Профиль игрока';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===(page==='profile'?'players':page)));
 if(page==='home'){let months=group(r.map(x=>({...x,month:x.played_at.slice(0,7)})),'month').map(a=>({name:a[0].month,goals:sum(a,'goals')}));out=`<div class="grid">${card('Сыграно игр',g.length)}${card('Игроков',p.length)}${card('Голов',sum(r,'goals'))}${card('Ассистов',sum(r,'assists'))}</div><div class="split"><section><h2>Голы по месяцам</h2>${bars(months,'name','goals')}</section><section><h2>Лучшие ассистенты</h2>${bars([...p].sort((a,b)=>b.assists-a.assists).slice(0,7),'name','assists')}</section></div><div class="split"><section><h2>Бомбардиры</h2>${bars([...p].sort((a,b)=>b.goals-a.goals).slice(0,7),'name','goals')}</section><section><h2>Лидеры по очкам</h2>${bars([...p].sort((a,b)=>b.points-a.points).slice(0,7),'name','points')}</section></div><section><h2>Факты сезона</h2>${[['goals','Лучший бомбардир'],['assists','Лучший ассистент'],['hat','Больше всего хет-триков'],['games','Больше всего игр']].map(([k,l])=>{let x=leader(p,k);return x?`<p>${l}: ${link(x)} — <b>${fmt(x[k])}</b></p>`:''}).join('')}</section>`}
 if(page==='rank')out=rankingPage(p);
-if(page==='players')out=`<input id="search" placeholder="Поиск игрока"><div class="grid" style="margin-top:18px" id="playergrid">${p.map(x=>`<div class="card" data-name="${esc(x.name.toLowerCase())}"><h3>${link(x)}</h3><p>${esc(x.username?'@'+x.username.replace(/^@/,''):'')}</p><strong>${x.ga}</strong><p>Г+А · ${x.games} игр</p></div>`).join('')}</div>`;
-if(page==='profile'){let x=p.find(x=>x.player_id===player);if(x){$('title').textContent=x.name;let a=r.filter(y=>y.player_id===player);out=`<div class="profile-hero"><div class="avatar">${esc(x.name.trim().slice(0,2).toUpperCase())}</div><div><small>ПРОФИЛЬ ИГРОКА</small><h2>${esc(x.name)}</h2><p>${esc(x.username?'@'+x.username.replace(/^@/,''):'')}</p></div><div class="hero-stat"><strong>${x.ga}</strong><span>Г+А за период</span></div></div><div class="grid">${card('Игры',x.games)}${card('Очки',x.points)}${card('Голы',x.goals)}${card('Ассисты',x.assists)}${card('Победы',x.rate===null?'—':fmt(x.rate)+'%')}${card('Хет-трики',x.hat)}</div>${profileCurrentForm(player)}${profileDetails(a,x)}${profileSeasonAwards(player)}${careerDynamics(player)}<section><h2>Достижения за карьеру</h2>${awardCatalog(player)}</section><section>${table([x])}</section>`}else {let career=stats(rows).find(x=>x.player_id===player);if(career){$('title').textContent=career.name;out='Нет игр в выбранном периоде.'+profileSeasonAwards(player)+careerDynamics(player)+'<section><h2>Достижения за карьеру</h2>'+awardCatalog(player)+'</section>'}else out='Игрок не найден.'}}
+if(page==='players')out=`<input id="search" placeholder="Поиск игрока"><div class="grid" style="margin-top:18px" id="playergrid">${p.map(x=>`<div class="card" data-name="${esc(x.name.toLowerCase())}"><div class="player-card-avatar">
+    <a href="#player/${x.player_id}">
+        ${playerAvatar(x,88)}
+    </a>
+</div>
+<h3 class="player-card-name">
+    <a href="#player/${x.player_id}">${esc(x.name)}</a>
+</h3><p>${esc(x.username?'@'+x.username.replace(/^@/,''):'')}</p><strong>${x.ga}</strong><p>Г+А · ${x.games} игр</p></div>`).join('')}</div>`;
+if(page==='profile'){let x=p.find(x=>x.player_id===player);if(x){$('title').textContent=x.name;let a=r.filter(y=>y.player_id===player);out=`<div class="profile-hero">${playerAvatar(x,128)}<div><small>ПРОФИЛЬ ИГРОКА</small><h2>${esc(x.name)}</h2><p>${esc(x.username?'@'+x.username.replace(/^@/,''):'')}</p></div><div class="hero-stat"><strong>${x.ga}</strong><span>Г+А за период</span></div></div><div class="grid">${card('Игры',x.games)}${card('Очки',x.points)}${card('Голы',x.goals)}${card('Ассисты',x.assists)}${card('Победы',x.rate===null?'—':fmt(x.rate)+'%')}${card('Хет-трики',x.hat)}</div>${profileCurrentForm(player)}${profileRegistration(r,player)}${careerChartsBlock(player)}${profileDetails(a,x)}${profileSeasonAwards(player)}${careerDynamics(player)}<section><h2>Достижения за карьеру</h2>${awardCatalog(player)}</section><section>${table([x])}</section>`}else {let career=stats(rows).find(x=>x.player_id===player);if(career){$('title').textContent=career.name;out='Нет игр в выбранном периоде.'+careerChartsBlock(player)+profileSeasonAwards(player)+careerDynamics(player)+'<section><h2>Достижения за карьеру</h2>'+awardCatalog(player)+'</section>'}else out='Игрок не найден.'}}
 if(page==='achievements')out=awardCatalog();
 if(page==='wrapped')out=wrappedPage(r,p);
 if(page==='form')out=playerFormPage();
+if(page==='registration')out=registrationPage(r);
 if(page==='events')out=leagueEventsPage();
 if(page==='seasonawards')out=seasonAwardsPage();
 if(page==='games')out=gameHistory(r,game);
@@ -3208,6 +4261,8 @@ if(page==='home'){
  out+=homeLeagueEvents();
 }
 $('content').innerHTML=out||'Нет данных';
+if(page==='profile')initCareerCharts(player);
+enhanceLeaderCards();
 if($('wrappedPlayer')){
  $('wrappedPlayer').onchange=e=>{
   wrappedPlayer=+e.target.value;
@@ -3216,7 +4271,365 @@ if($('wrappedPlayer')){
 }
 if($('rankMin')){$('rankMin').onchange=e=>{rankMin=+e.target.value;render()};$('rankMetric').onchange=e=>{sort=e.target.value;ascending=sort==='autogoals'||sort==='loss';render()};$('rankSearch').oninput=e=>{rankSearch=e.target.value;$('rankResults').innerHTML=rankingTable(p)}}if($('search'))$('search').oninput=e=>document.querySelectorAll('[data-name]').forEach(x=>x.hidden=!x.dataset.name.includes(e.target.value.toLowerCase()));if($('duelA')){const update=()=>{$('comparison').innerHTML=duelDetails(r,p.find(x=>x.player_id===duelA),p.find(x=>x.player_id===duelB))};$('duelA').onchange=e=>{duelA=+e.target.value;update()};$('duelB').onchange=e=>{duelB=+e.target.value;update()};update()}}
 function route(){window.scrollTo(0,0);let [a,b]=location.hash.slice(1).split('/');page=a==='player'?'profile':a==='game'?'games':pages[a]?a:'home';player=a==='player'?+b:null;game=a==='game'?+b:null;render()}
-const navGroups=[['Лига',[['home','⌂','Обзор'],['events','◷','События'],['games','▦','История игр']]],['Аналитика',[['rank','▤','Рейтинги'],['form','↗','Текущая форма'],['players','♟','Игроки'],['compare','⇄','Сравнение'],['seasons','▥','Сезоны']]],['Зал славы',[['records','★','Рекорды'],['achievements','◇','Достижения'],['seasonawards','♜','Награды'],['wrapped','ϟ','Wrapped']]]];
+const navGroups=[['Лига',[['home','⌂','Обзор'],['events','◷','События'],['games','▦','История игр']]],['Аналитика',[['rank','▤','Рейтинги'],['form','↗','Текущая форма'],['registration','⚡','Гонка за местом'],['players','♟','Игроки'],['compare','⇄','Сравнение'],['seasons','▥','Сезоны']]],['Зал славы',[['records','★','Рекорды'],['achievements','◇','Достижения'],['seasonawards','♜','Награды'],['wrapped','ϟ','Wrapped']]]];
 $('nav').innerHTML=navGroups.map(([label,items])=>`<div class="nav-group"><div class="nav-label">${label}</div>${items.map(([k,i,v])=>`<button data-page="${k}"><span class="nav-icon" aria-hidden="true">${i}</span><span>${v}</span></button>`).join('')}</div>`).join('');
 $('nav').onclick=e=>{const b=e.target.closest('button[data-page]');if(b)location.hash=b.dataset.page};$('season').onchange=render;document.addEventListener('click',e=>{if(e.target.dataset.sort){let k=e.target.dataset.sort;ascending=sort===k?!ascending:false;sort=k;render()}});
-fetch('/api/data').then(async x=>{if(!x.ok)throw Error('API недоступен');return x.json()}).then(d=>{rows=d.rows;let periods=[...new Set(rows.map(x=>x.season))].reverse(),years=[...new Set(rows.map(x=>x.played_at.slice(0,4)))].reverse();$('season').innerHTML=['all',...new Set([d.current_season,...periods,...years])].map(x=>`<option value="${esc(x)}">${x==='all'?'Все время':esc(x)}</option>`).join('');$('season').value=d.current_season;window.onhashchange=route;route()}).catch(e=>$('content').textContent='Не удалось загрузить статистику. Проверьте подключение к базе данных.');
+fetch('/api/avatars', {cache:'no-store'})
+    .then(response => response.ok ? response.json() : {})
+    .catch(() => ({}))
+    .then(data => {
+        availableAvatars = data;
+        return fetch('/api/data');
+    }).then(async x=>{if(!x.ok)throw Error('API недоступен');return x.json()}).then(d=>{rows=d.rows;let periods=[...new Set(rows.map(x=>x.season))].reverse(),years=[...new Set(rows.map(x=>x.played_at.slice(0,4)))].reverse();$('season').innerHTML=['all',...new Set([d.current_season,...periods,...years])].map(x=>`<option value="${esc(x)}">${x==='all'?'Все время':esc(x)}</option>`).join('');$('season').value=d.current_season;window.onhashchange=route;route()}).catch(e=>$('content').textContent='Не удалось загрузить статистику. Проверьте подключение к базе данных.');
+
+
+/* GLOBAL SEARCH */
+
+let globalSearchItems = [];
+let globalSearchSelected = 0;
+
+function searchNormalize(value) {
+    return String(value ?? '')
+        .toLowerCase()
+        .replace(/ё/g,'е')
+        .trim();
+}
+
+let globalSearchCache = null;
+let globalSearchCacheSource = null;
+
+function buildGlobalSearchIndex() {
+    if (
+        globalSearchCache !== null &&
+        globalSearchCacheSource === rows
+    ) {
+        return globalSearchCache;
+    }
+
+    const items = [];
+
+    for (const p of stats(rows)) {
+        items.push({
+            type:'Игроки',
+            title:p.name,
+            subtitle:[
+                p.username ? '@'+p.username.replace(/^@/,'') : '',
+                `${p.games} игр`,
+                `${p.ga} Г+А`
+            ].filter(Boolean).join(' · '),
+            keywords:`${p.name} ${p.username || ''}`,
+            route:`player/${p.player_id}`,
+            icon:playerAvatar(p,42),
+            all:true
+        });
+    }
+
+    for (const match of group(rows,'game_id')) {
+        const x = match[0];
+
+        const date = x.played_at
+            .split('-').reverse().join('.');
+
+        items.push({
+            type:'Игровые дни',
+            title:date,
+            subtitle:`${match.length} игроков · ${sum(match,'goals')} голов`,
+            keywords:`${date} ${x.played_at} игра матч футбол ${x.season}`,
+            route:`game/${x.game_id}`,
+            icon:'⚽',
+            all:true
+        });
+    }
+
+    const aliases = {
+        home:'главная обзор статистика',
+        rank:'рейтинг таблица лидеры топ',
+        players:'игроки участники футболисты',
+        games:'игры матчи история календарь',
+        records:'рекорды зал славы',
+        compare:'сравнение дуэль versus',
+        seasons:'сезоны годы',
+        achievements:'ачивки достижения награды',
+        wrapped:'wrapped итоги карточка экспорт',
+        form:'форма последние игры',
+        events:'события новости лента',
+        seasonawards:'награды сезона кубки',
+        registration:'регистрация скорость очередь запись гонка'
+    };
+
+    for (const [route,title] of Object.entries(pages)) {
+        items.push({
+            type:'Разделы сайта',
+            title,
+            subtitle:'Перейти в раздел',
+            keywords:`${title} ${aliases[route] || ''}`,
+            route,
+            icon:'↗'
+        });
+    }
+
+    try {
+        const data = buildAwardData();
+        const seen = new Set();
+
+        for (const player of data.players || []) {
+            for (const award of player.earned || []) {
+                const name = award.name || award.title;
+
+                if (!name || seen.has(name)) continue;
+                seen.add(name);
+
+                items.push({
+                    type:'Достижения',
+                    title:name,
+                    subtitle:'Каталог достижений',
+                    keywords:`${name} ${award.description || ''} ${award.tier || ''}`,
+                    route:'achievements',
+                    icon:esc(award.icon || '🏆')
+                });
+            }
+        }
+    } catch(error) {
+        console.warn('Search awards:',error);
+    }
+
+    globalSearchCache = items;
+    globalSearchCacheSource = rows;
+
+    return items;
+}
+
+function globalSearchOpen() {
+    if (!document.getElementById('globalSearchModal')) {
+        initGlobalSearch();
+    }
+
+    globalSearchItems = buildGlobalSearchIndex();
+
+    $('globalSearchModal').hidden = false;
+    $('globalSearchInput').value = '';
+
+    globalSearchSelected = 0;
+    globalSearchRender();
+
+    requestAnimationFrame(()=>$('globalSearchInput').focus());
+}
+
+function globalSearchClose() {
+    const modal = $('globalSearchModal');
+    if (modal) modal.hidden = true;
+}
+
+function globalSearchResults() {
+    const query = searchNormalize(
+        $('globalSearchInput').value
+    );
+
+    if (!query) {
+        return globalSearchItems
+            .filter(x=>x.type==='Разделы сайта')
+            .slice(0,8);
+    }
+
+    const words = query.split(/\s+/);
+
+    return globalSearchItems.map(x=>{
+        const title = searchNormalize(x.title);
+        const text = searchNormalize(x.keywords);
+
+        if (!words.every(word=>text.includes(word))) {
+            return null;
+        }
+
+        let score = 10;
+
+        if (title===query) score+=100;
+        else if (title.startsWith(query)) score+=60;
+        else if (title.includes(query)) score+=30;
+
+        if (x.type==='Игроки') score+=5;
+
+        return {...x,score};
+
+    }).filter(Boolean)
+      .sort((a,b)=>b.score-a.score)
+      .slice(0,20);
+}
+
+function globalSearchRender() {
+    const results = globalSearchResults();
+
+    globalSearchSelected = Math.max(
+        0,
+        Math.min(globalSearchSelected,results.length-1)
+    );
+
+    if (!results.length) {
+        $('globalSearchResults').innerHTML=`
+            <div class="global-search-empty">
+                <strong>Ничего не найдено</strong>
+                <p>Попробуй другое имя, дату или название раздела.</p>
+            </div>`;
+        return;
+    }
+
+    let previousType = '';
+
+    $('globalSearchResults').innerHTML=results.map((x,i)=>{
+        const label = previousType!==x.type
+            ? `<div class="global-search-category">${esc(x.type)}</div>`
+            : '';
+
+        previousType=x.type;
+
+        return label+`
+            <button class="global-search-result
+                ${i===globalSearchSelected?'selected':''}"
+                data-search-index="${i}"
+                type="button">
+
+                <span class="global-search-icon">
+                    ${x.icon}
+                </span>
+
+                <span class="global-search-text">
+                    <strong>${esc(x.title)}</strong>
+                    <small>${esc(x.subtitle)}</small>
+                </span>
+
+                <span class="global-search-arrow">↗</span>
+            </button>`;
+    }).join('');
+
+    const selected = document.querySelector(
+        '.global-search-result.selected'
+    );
+
+    if (selected) {
+        selected.scrollIntoView({block:'nearest'});
+    }
+}
+
+function globalSearchGo(index) {
+    const item = globalSearchResults()[index];
+    if (!item) return;
+
+    if (item.all && $('season')) {
+        $('season').value='all';
+    }
+
+    globalSearchClose();
+
+    if (location.hash==='#'+item.route) {
+        route();
+    } else {
+        location.hash=item.route;
+    }
+}
+
+function initGlobalSearch() {
+    if ($('globalSearchModal')) return;
+
+    document.body.insertAdjacentHTML('beforeend',`
+        <div id="globalSearchModal"
+             class="global-search-modal"
+             hidden>
+
+            <div class="global-search-backdrop"></div>
+
+            <div class="global-search-dialog"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-label="Поиск по сайту">
+
+                <div class="global-search-header">
+                    <span>⌕</span>
+
+                    <input id="globalSearchInput"
+                        placeholder="Игрок, дата, раздел..."
+                        autocomplete="off">
+
+                    <button type="button"
+                        id="globalSearchClose">Esc</button>
+                </div>
+
+                <div id="globalSearchResults"></div>
+
+                <div class="global-search-footer">
+                    <span>↑ ↓ Выбор</span>
+                    <span>↵ Открыть</span>
+                    <span>Esc Закрыть</span>
+                </div>
+            </div>
+        </div>
+    `);
+
+    const trigger = document.createElement('button');
+    trigger.id='globalSearchTrigger';
+    trigger.type='button';
+    trigger.innerHTML='<span>⌕</span><span>Поиск</span><kbd>⌘ K</kbd>';
+    trigger.setAttribute('aria-label','Поиск по сайту');
+    trigger.onclick=globalSearchOpen;
+
+    document.body.appendChild(trigger);
+
+    $('globalSearchInput').oninput=()=>{
+        globalSearchSelected=0;
+        globalSearchRender();
+    };
+
+    $('globalSearchClose').onclick=globalSearchClose;
+
+    document.querySelector('.global-search-backdrop')
+        .onclick=globalSearchClose;
+
+    $('globalSearchResults').onclick=e=>{
+        const button=e.target.closest('[data-search-index]');
+        if (button) globalSearchGo(+button.dataset.searchIndex);
+    };
+
+    document.addEventListener('keydown',e=>{
+        if ((e.metaKey || e.ctrlKey) &&
+            e.key.toLowerCase()==='k') {
+
+            e.preventDefault();
+
+            if ($('globalSearchModal').hidden) {
+                globalSearchOpen();
+            } else {
+                globalSearchClose();
+            }
+            return;
+        }
+
+        if ($('globalSearchModal').hidden) return;
+
+        if (e.key==='Escape') {
+            e.preventDefault();
+            globalSearchClose();
+        }
+
+        if (e.key==='ArrowDown' || e.key==='ArrowUp') {
+            e.preventDefault();
+
+            const count=globalSearchResults().length;
+            if (!count) return;
+
+            globalSearchSelected=(
+                globalSearchSelected +
+                (e.key==='ArrowDown'?1:-1) +
+                count
+            )%count;
+
+            globalSearchRender();
+        }
+
+        if (e.key==='Enter') {
+            e.preventDefault();
+            globalSearchGo(globalSearchSelected);
+        }
+    });
+}
+
+initGlobalSearch();
+

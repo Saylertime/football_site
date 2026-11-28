@@ -1,0 +1,16 @@
+
+.git
+.idea
+.venv
+venv
+__pycache__
+**/__pycache__
+*.pyc
+.env
+.env.*
+*.dump
+*.zip
+*.before-*
+backups/
+.DS_Store
+**/.DS_Store

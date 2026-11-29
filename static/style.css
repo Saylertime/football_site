@@ -1611,3 +1611,46 @@ td .player-link {
         padding: 10px;
     }
 }
+
+/* Football Weekly logo */
+
+.site-logo {
+    display: block;
+    width: 110px;
+    height: 110px;
+    object-fit: cover;
+    border-radius: 20px;
+    margin: 0 auto 18px;
+    border: 1px solid rgba(190, 255, 100, 0.18);
+    transition: transform 0.2s ease;
+}
+
+.site-logo:hover {
+    transform: scale(1.04);
+}
+
+
+/* Football Weekly branding */
+
+.brand-logo {
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    object-fit: cover;
+    border-radius: 12px;
+    border: 1px solid rgba(190, 255, 100, 0.2);
+}
+
+.mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.mobile-brand img {
+    width: 44px;
+    height: 44px;
+    object-fit: cover;
+    border-radius: 10px;
+}
+

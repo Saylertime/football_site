@@ -259,4 +259,60 @@ async def team_game_players(game_id: int):
     )
 
 
+
+@app.get("/api/registration/latest")
+async def latest_registration():
+    if not app.state.pool:
+        raise HTTPException(503, "Database unavailable")
+
+    async with app.state.pool.acquire() as c:
+        game = await c.fetchrow("""
+            SELECT id AS game_id, played_at
+            FROM games
+            ORDER BY id DESC
+            LIMIT 1
+        """)
+
+        if not game:
+            return JSONResponse(
+                content={"game": None, "players": []},
+                headers={"Cache-Control": "no-store"}
+            )
+
+        counts = await c.fetchrow("""
+            SELECT
+                COUNT(*) FILTER (WHERE NOT is_reserve) AS main,
+                COUNT(*) FILTER (WHERE is_reserve) AS reserve,
+                COUNT(*) AS total
+            FROM game_player_stats
+            WHERE game_id = $1
+        """, game["game_id"])
+
+        players = await c.fetch("""
+            SELECT
+                p.id AS player_id,
+                p.name,
+                s.joined_at,
+                s.is_reserve,
+                FALSE AS preliminary,
+                EXTRACT(EPOCH FROM (
+                    s.joined_at - MIN(s.joined_at) OVER ()
+                ))::double precision AS delay
+            FROM game_player_stats s
+            JOIN players p ON p.id = s.player_id
+            WHERE s.game_id = $1
+              AND p.id <> 5
+            ORDER BY s.joined_at, p.id
+        """, game["game_id"])
+
+    return JSONResponse(
+        content=jsonable_encoder({
+            "game": dict(game),
+            "players": [dict(p) for p in players],
+            "counts": dict(counts)
+        }),
+        headers={"Cache-Control": "no-store"}
+    )
+
+
 app.mount('/',StaticFiles(directory='static',html=True),name='static')

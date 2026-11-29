@@ -3508,6 +3508,184 @@ function registrationTime(seconds) {
     return fmt(seconds/3600)+' ч';
 }
 
+
+// LATEST REGISTRATION
+
+let latestRegistrationData = null;
+let latestRegistrationLoading = false;
+
+const registrationClock = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'Europe/Budapest',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    fractionalSecondDigits: 3,
+    hourCycle: 'h23'
+});
+
+const registrationDate = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'Europe/Budapest',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+});
+
+function latestRegistrationDelay(seconds) {
+    if (seconds == null) return '—';
+
+    if (seconds === 0) return 'Первый';
+
+    if (seconds < 60) {
+        return '+' + seconds.toFixed(3).replace('.', ',') + ' сек.';
+    }
+
+    if (seconds < 3600) {
+        return '+' + (seconds / 60).toFixed(2).replace('.', ',') + ' мин.';
+    }
+
+    return '+' + (seconds / 3600).toFixed(2).replace('.', ',') + ' ч.';
+}
+
+function latestRegistrationBlock() {
+    const data = latestRegistrationData;
+
+    if (!data) {
+        return '<p class="muted">Загрузка очереди…</p>';
+    }
+
+    if (!data.game) {
+        return '<p class="muted">Нет данных об играх.</p>';
+    }
+
+    const players = data.players || [];
+    const main = data.counts?.main ?? players.filter(x => !x.is_reserve).length;
+    const reserve = data.counts?.reserve ?? players.filter(x => x.is_reserve).length;
+    const date = data.game.played_at.split('-').reverse().join('.');
+
+    let position = 0;
+
+    return `
+        <div class="latest-registration-heading">
+            <div>
+                <h3>Игра ${esc(date)}</h3>
+                <p class="muted">
+                    Время Будапешта · Точность до миллисекунд
+                </p>
+            </div>
+
+            <span class="registration-live">
+                <span></span> LIVE
+            </span>
+        </div>
+
+        <div class="grid">
+            ${card('Основной состав', main + ' / 18')}
+            ${card('Резерв', reserve)}
+            ${card('Всего записались', data.counts?.total ?? players.length)}
+        </div>
+
+        <div class="tablewrap">
+            <table class="latest-registration-table">
+                <thead>
+                    <tr>
+                        <th>Место</th>
+                        <th>Игрок</th>
+                        <th>Дата записи</th>
+                        <th>Время записи</th>
+                        <th>Отставание</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    ${players.map(x => {
+                        const place = x.preliminary ? null : ++position;
+                        const t = new Date(x.joined_at);
+                        const medal = ['🥇','🥈','🥉'][place - 1] || '';
+
+                        return `
+                            <tr class="${x.preliminary
+                                ? 'registration-preliminary'
+                                : place <= 3 ? 'registration-top' : ''}">
+                                <td>${place === null ? '—' : medal + ' ' + place}</td>
+                                <td>${link(x)}</td>
+                                <td>${registrationDate.format(t)}</td>
+                                <td class="registration-exact-time">
+                                    ${registrationClock.format(t)}
+                                </td>
+                                <td>${x.preliminary
+                                    ? '—'
+                                    : latestRegistrationDelay(x.delay)}</td>
+                                <td>
+                                    <span class="registration-status ${
+                                        x.preliminary ? 'preliminary'
+                                        : x.is_reserve ? 'reserve' : 'main'
+                                    }">
+                                        ${x.preliminary
+                                            ? 'Предварительная запись'
+                                            : x.is_reserve
+                                                ? 'Резерв'
+                                                : 'Основной состав'}
+                                    </span>
+                                </td>
+                            </tr>
+                        `;
+                    }).join('')}
+                </tbody>
+            </table>
+        </div>
+
+        ${players.length ? '' : '<p>Пока никто не записался.</p>'}
+
+        <p class="muted">
+            Данные обновляются каждые 10 секунд.
+            Отображается время сохранения записи в базе данных.
+            Игроки с предварительной записью не включены в рейтинг.
+        </p>
+    `;
+}
+
+async function refreshLatestRegistration() {
+    if (page !== 'registration' ||
+        document.hidden ||
+        latestRegistrationLoading) return;
+
+    latestRegistrationLoading = true;
+
+    try {
+        const response = await fetch('/api/registration/latest', {
+            cache: 'no-store'
+        });
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        latestRegistrationData = await response.json();
+
+        const root = $('latestRegistrationContent');
+
+        if (page === 'registration' && root) {
+            root.innerHTML = latestRegistrationBlock();
+        }
+
+    } catch (error) {
+        const root = $('latestRegistrationContent');
+
+        if (page === 'registration' && root) {
+            root.innerHTML = latestRegistrationBlock() +
+                '<p class="muted">Не удалось обновить данные. Повторим через 10 секунд.</p>';
+        }
+
+        console.error(error);
+
+    } finally {
+        latestRegistrationLoading = false;
+    }
+}
+
+setInterval(refreshLatestRegistration, 10000);
+
 function registrationPage(r) {
     const data = registrationData(r);
     const descending = ['first','top3','top5','top3Rate','top5Rate'].includes(registrationMetric);
@@ -4903,7 +5081,14 @@ if(page==='profile'){let x=p.find(x=>x.player_id===player);if(x){$('title').text
 if(page==='achievements')out=awardCatalog();
 if(page==='wrapped')out=wrappedPage(r,p);
 if(page==='form')out=playerFormPage();
-if(page==='registration')out=registrationPage(r);
+if(page==='registration')out=`
+        <section class="latest-registration">
+            <h2>⚡ Запись на последнюю игру</h2>
+            <div id="latestRegistrationContent">
+                ${latestRegistrationBlock()}
+            </div>
+        </section>
+    ` + registrationPage(r);
 if(page==='teams')out=teamBalancerPage();
 if(page==='events')out=leagueEventsPage();
 if(page==='seasonawards')out=seasonAwardsPage();
@@ -4918,6 +5103,7 @@ if(page==='home'){
 $('content').innerHTML=out||'Нет данных';
 if(page==='profile')initCareerCharts(player);
 if(page==='teams')initTeamBalancer();
+if(page==='registration')refreshLatestRegistration();
 enhanceLeaderCards();
 if($('wrappedPlayer')){
  $('wrappedPlayer').onchange=e=>{

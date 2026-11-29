@@ -5069,7 +5069,19 @@ function render(){
 let r=rows.filter(x=>$('season').value==='all'||x.season===$('season').value||x.played_at.slice(0,4)===$('season').value),p=stats(r),g=group(r,'game_id'),out='';$('title').textContent=pages[page]||'Профиль игрока';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===(page==='profile'?'players':page)));
 if(page==='home'){let months=group(r.map(x=>({...x,month:x.played_at.slice(0,7)})),'month').map(a=>({name:a[0].month,goals:sum(a,'goals')}));out=`<div class="grid">${card('Сыграно игр',g.length)}${card('Игроков',p.length)}${card('Голов',sum(r,'goals'))}${card('Ассистов',sum(r,'assists'))}</div><div class="split"><section><h2>Голы по месяцам</h2>${bars(months,'name','goals')}</section><section><h2>Лучшие ассистенты</h2>${bars([...p].sort((a,b)=>b.assists-a.assists).slice(0,7),'name','assists')}</section></div><div class="split"><section><h2>Бомбардиры</h2>${bars([...p].sort((a,b)=>b.goals-a.goals).slice(0,7),'name','goals')}</section><section><h2>Лидеры по очкам</h2>${bars([...p].sort((a,b)=>b.points-a.points).slice(0,7),'name','points')}</section></div><section><h2>Факты сезона</h2>${[['goals','Лучший бомбардир'],['assists','Лучший ассистент'],['hat','Больше всего хет-триков'],['games','Больше всего игр']].map(([k,l])=>{let x=leader(p,k);return x?`<p>${l}: ${link(x)} — <b>${fmt(x[k])}</b></p>`:''}).join('')}</section>`}
 if(page==='rank')out=rankingPage(p);
-if(page==='players')out=`<input id="search" placeholder="Поиск игрока"><div class="grid" style="margin-top:18px" id="playergrid">${p.map(x=>`<div class="card" data-name="${esc(x.name.toLowerCase())}"><div class="player-card-avatar">
+if(page==='players')out=`<input id="search" placeholder="Поиск игрока"><div class="grid" style="margin-top:18px" id="playergrid">${[...p].sort((a, b) => {
+    const aHasPhoto = Boolean(avatarUrl(a.player_id));
+    const bHasPhoto = Boolean(avatarUrl(b.player_id));
+
+    if (aHasPhoto !== bHasPhoto) {
+        return Number(bHasPhoto) - Number(aHasPhoto);
+    }
+
+    return a.name.localeCompare(b.name, 'ru', {
+        sensitivity: 'base',
+        numeric: true
+    });
+}).map(x=>`<div class="card" data-name="${esc(x.name.toLowerCase())}"><div class="player-card-avatar">
     <a href="#player/${x.player_id}">
         ${playerAvatar(x,88)}
     </a>

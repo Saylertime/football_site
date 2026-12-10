@@ -1654,3 +1654,32 @@ td .player-link {
     border-radius: 10px;
 }
 
+
+
+/* PLAYER PARTNERSHIPS */
+
+.pair-card-avatars {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 14px 0;
+}
+
+.pair-card-avatars .player-avatar + .player-avatar {
+    margin-left: -8px;
+}
+
+th[data-pair-sort] {
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+th[data-pair-sort]:hover {
+    color: #c5f76b;
+}
+
+#pairResults td {
+    white-space: nowrap;
+}
+

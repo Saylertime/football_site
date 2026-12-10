@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let rows=[],page='home',sort='points',ascending=false,player=null,game=null;
-const pages={home:'Обзор сезона',rank:'Рейтинги',players:'Игроки',games:'История игр',records:'Зал славы',compare:'Сравнение',seasons:'Сезоны',achievements:'Достижения',wrapped:'Wrapped',form:'Форма',events:'События',seasonawards:'Награды',registration:'Гонка за местом',teams:'Баланс команд'};
+const pages={home:'Обзор сезона',rank:'Рейтинги',players:'Игроки',games:'История игр',records:'Зал славы',compare:'Сравнение',seasons:'Сезоны',achievements:'Достижения',wrapped:'Wrapped',form:'Форма',events:'События',seasonawards:'Награды',registration:'Гонка за местом',teams:'Баланс команд',partnerships:'Связки игроков'};
 const sum=(r,k)=>r.reduce((a,b)=>a+(b[k]||0),0), uniq=(r,k)=>new Set(r.map(x=>x[k])).size, fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
 function group(r,k){let m=new Map;for(let x of r){if(!m.has(x[k]))m.set(x[k],[]);m.get(x[k]).push(x)}return [...m.values()]}
 function stats(r){return group(r,'player_id').map(a=>{let n=a.length,w=a.filter(x=>x.points===3).length,v=a.filter(x=>[0,1,3].includes(x.points)).length;return {...a[0],games:n,goals:sum(a,'goals'),assists:sum(a,'assists'),ga:sum(a,'goals')+sum(a,'assists'),points:sum(a,'points'),pts:sum(a,'pts'),wins:w,second:a.filter(x=>x.points===1).length,loss:a.filter(x=>x.points===0).length,unknown:n-v,rate:v?100*w/v:null,eff:(sum(a,'goals')+sum(a,'assists'))/n,autogoals:sum(a,'autogoals'),hat:a.filter(x=>x.goals>=3).length}})}
@@ -5038,6 +5038,9 @@ function tbRenderResults() {
                 '\n'+tbIcons[i]+' '+tbNames[i]+'\n'+
                 team.map((p,j)=>
                     (j+1)+'. '+p.name+
+                    (p.username && p.username.trim().replace(/^@+/,'')
+                        ? ' (@'+p.username.trim().replace(/^@+/,'')+')'
+                        : '')+
                     (p.goalkeeper?' 🧤':'')
                 ).join('\n')
             )
@@ -5060,6 +5063,312 @@ function tbRenderResults() {
 }
 
 
+
+/* PLAYER PARTNERSHIPS */
+
+function buildPartnerships(r) {
+    const pairs = new Map();
+    let included = 0;
+    let excluded = 0;
+
+    for (const match of group(r,'game_id')) {
+        const teams = [0,1,3].map(points =>
+            match.filter(p=>p.points===points)
+        );
+
+        const valid =
+            teams.every(t=>t.length>=4 && t.length<=8) &&
+            teams.reduce((n,t)=>n+t.length,0)===match.length &&
+            new Set(match.map(p=>p.player_id)).size===match.length;
+
+        if (!valid) {
+            excluded++;
+            continue;
+        }
+
+        included++;
+
+        for (const team of teams) {
+            const players = [...team].sort(
+                (a,b)=>a.player_id-b.player_id
+            );
+
+            for (let i=0;i<players.length;i++) {
+                for (let j=i+1;j<players.length;j++) {
+                    const a=players[i];
+                    const b=players[j];
+                    const key=`${a.player_id}:${b.player_id}`;
+
+                    if (!pairs.has(key)) {
+                        pairs.set(key,{
+                            a,b,
+                            games:0,
+                            wins:0,
+                            second:0,
+                            loss:0,
+                            goals:0,
+                            assists:0,
+                            points:0
+                        });
+                    }
+
+                    const x=pairs.get(key);
+
+                    x.games++;
+                    x.wins+=Number(a.points===3);
+                    x.second+=Number(a.points===1);
+                    x.loss+=Number(a.points===0);
+                    x.goals+=(a.goals||0)+(b.goals||0);
+                    x.assists+=(a.assists||0)+(b.assists||0);
+                    x.points+=a.points;
+                }
+            }
+        }
+    }
+
+    return {
+        included,
+        excluded,
+        pairs:[...pairs.values()].map(x=>({
+            ...x,
+            ga:x.goals+x.assists,
+            rate:100*x.wins/x.games,
+            eff:(x.goals+x.assists)/x.games,
+            avgPoints:x.points/x.games
+        }))
+    };
+}
+
+
+
+/* PARTNERSHIPS INTERFACE */
+
+let pairMin = 5;
+let pairMetric = 'games';
+let pairSearch = '';
+let pairAscending = false;
+
+const pairCols = {
+    games:'Игр вместе',
+    wins:'Победы',
+    second:'2-е места',
+    loss:'3-и места',
+    rate:'Победы %',
+    goals:'Голы',
+    assists:'Ассисты',
+    ga:'Г+А',
+    eff:'Г+А / игра',
+    avgPoints:'Очки / игра'
+};
+
+function partnershipName(x) {
+    return `${x.a.name} + ${x.b.name}`;
+}
+
+function partnershipLeaders(pairs) {
+    const eligible = pairs.filter(x=>x.games>=pairMin);
+
+    const metrics = [
+        ['games','Самая частая связка','игр вместе'],
+        ['rate','Самая победная связка','% побед'],
+        ['ga','Самая результативная связка','Г+А'],
+        ['eff','Самая эффективная связка','Г+А / игра']
+    ];
+
+    return `<div class="grid">${metrics.map(([key,label,suffix])=>{
+        const x = [...eligible].sort((a,b)=>
+            b[key]-a[key] ||
+            b.games-a.games ||
+            b.wins-a.wins
+        )[0];
+
+        return x ? `
+            <div class="card">
+                <p>${label}</p>
+                <div class="pair-card-avatars">
+                    ${playerAvatar(x.a,48)}
+                    ${playerAvatar(x.b,48)}
+                </div>
+                <h3>${esc(partnershipName(x))}</h3>
+                <strong>${fmt(x[key])}</strong>
+                <p>${suffix}</p>
+                <p class="muted">${x.games} совместных игр</p>
+            </div>
+        ` : card(label,'—','Недостаточно данных');
+    }).join('')}</div>`;
+}
+
+function partnershipTable(pairs) {
+    const q = searchNormalize(pairSearch);
+
+    const eligible = pairs
+        .filter(x=>x.games>=pairMin)
+        .sort((a,b)=>
+            (a[pairMetric]-b[pairMetric])*
+            (pairAscending?1:-1) ||
+            b.games-a.games ||
+            b.wins-a.wins ||
+            partnershipName(a).localeCompare(partnershipName(b))
+        );
+
+    const visible = eligible
+        .map((x,i)=>({...x,place:i+1}))
+        .filter(x=>{
+            const text = searchNormalize(
+                `${x.a.name} ${x.b.name} `+
+                `${x.a.username||''} ${x.b.username||''}`
+            );
+            return !q || q.split(/\s+/).every(w=>text.includes(w));
+        });
+
+    const keys = Object.keys(pairCols);
+
+    return `
+        <p class="muted">
+            Показано ${visible.length} из ${eligible.length} связок
+        </p>
+
+        <div class="tablewrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Место</th>
+                        <th>Игрок 1</th>
+                        <th>Игрок 2</th>
+                        ${keys.map(k=>`
+                            <th data-pair-sort="${k}">
+                                ${pairCols[k]}
+                                ${pairMetric===k
+                                    ?(pairAscending?'↑':'↓')
+                                    :''}
+                            </th>
+                        `).join('')}
+                    </tr>
+                </thead>
+                <tbody>
+                    ${visible.map(x=>`
+                        <tr>
+                            <td>${x.place}</td>
+                            <td>${link(x.a)}</td>
+                            <td>${link(x.b)}</td>
+                            ${keys.map(k=>`
+                                <td style="${k===pairMetric
+                                    ?'color:#c5f76b;font-weight:bold'
+                                    :''}">
+                                    ${fmt(x[k])}${k==='rate'?'%':''}
+                                </td>
+                            `).join('')}
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
+
+        ${visible.length?'':'<p>Нет связок по выбранным условиям.</p>'}
+    `;
+}
+
+function partnershipsPage(r) {
+    const data = buildPartnerships(r);
+
+    return `
+        <section>
+            <h2>Командная химия</h2>
+            <p class="muted">
+                Кто чаще играет вместе, побеждает и набирает
+                больше результативных действий.
+            </p>
+
+            <div class="grid">
+                ${card('Уникальных связок',data.pairs.length)}
+                ${card('Учтено игровых дней',data.included)}
+                ${card('Исключено игровых дней',data.excluded)}
+            </div>
+        </section>
+
+        <section>
+            <h2>Лучшие связки</h2>
+            ${partnershipLeaders(data.pairs)}
+        </section>
+
+        <section>
+            <h2>Рейтинг связок</h2>
+
+            <div class="controls">
+                <label>
+                    Минимум игр
+                    <select id="pairMin">
+                        ${[1,3,5,10,15,20,30].map(n=>`
+                            <option value="${n}"
+                                ${n===pairMin?'selected':''}>
+                                ${n}
+                            </option>
+                        `).join('')}
+                    </select>
+                </label>
+
+                <label>
+                    Показатель
+                    <select id="pairMetric">
+                        ${Object.entries(pairCols).map(([k,v])=>`
+                            <option value="${k}"
+                                ${k===pairMetric?'selected':''}>
+                                ${v}
+                            </option>
+                        `).join('')}
+                    </select>
+                </label>
+
+                <input id="pairSearch"
+                    placeholder="Имя или Telegram"
+                    value="${esc(pairSearch)}">
+            </div>
+
+            <div id="pairResults">
+                ${partnershipTable(data.pairs)}
+            </div>
+
+            <p class="muted">
+                Составы команд восстановлены по очкам за игровой
+                день. Дни с неоднозначным распределением очков
+                исключены. Г+А — сумма индивидуальных голов и
+                ассистов двух игроков.
+            </p>
+        </section>
+    `;
+}
+
+function initPartnerships(r) {
+    const data = buildPartnerships(r);
+
+    $('pairMin').onchange=e=>{
+        pairMin=+e.target.value;
+        render();
+    };
+
+    $('pairMetric').onchange=e=>{
+        pairMetric=e.target.value;
+        pairAscending=false;
+        render();
+    };
+
+    $('pairSearch').oninput=e=>{
+        pairSearch=e.target.value;
+        $('pairResults').innerHTML=partnershipTable(data.pairs);
+    };
+
+    $('pairResults').onclick=e=>{
+        const th=e.target.closest('[data-pair-sort]');
+        if (!th) return;
+
+        const key=th.dataset.pairSort;
+        pairAscending=pairMetric===key?!pairAscending:false;
+        pairMetric=key;
+        render();
+    };
+}
+
+
 function render(){
  destroyCareerCharts();
     const periodControl = document.querySelector('.period-control');
@@ -5069,6 +5378,7 @@ function render(){
 let r=rows.filter(x=>$('season').value==='all'||x.season===$('season').value||x.played_at.slice(0,4)===$('season').value),p=stats(r),g=group(r,'game_id'),out='';$('title').textContent=pages[page]||'Профиль игрока';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===(page==='profile'?'players':page)));
 if(page==='home'){let months=group(r.map(x=>({...x,month:x.played_at.slice(0,7)})),'month').map(a=>({name:a[0].month,goals:sum(a,'goals')}));out=`<div class="grid">${card('Сыграно игр',g.length)}${card('Игроков',p.length)}${card('Голов',sum(r,'goals'))}${card('Ассистов',sum(r,'assists'))}</div><div class="split"><section><h2>Голы по месяцам</h2>${bars(months,'name','goals')}</section><section><h2>Лучшие ассистенты</h2>${bars([...p].sort((a,b)=>b.assists-a.assists).slice(0,7),'name','assists')}</section></div><div class="split"><section><h2>Бомбардиры</h2>${bars([...p].sort((a,b)=>b.goals-a.goals).slice(0,7),'name','goals')}</section><section><h2>Лидеры по очкам</h2>${bars([...p].sort((a,b)=>b.points-a.points).slice(0,7),'name','points')}</section></div><section><h2>Факты сезона</h2>${[['goals','Лучший бомбардир'],['assists','Лучший ассистент'],['hat','Больше всего хет-триков'],['games','Больше всего игр']].map(([k,l])=>{let x=leader(p,k);return x?`<p>${l}: ${link(x)} — <b>${fmt(x[k])}</b></p>`:''}).join('')}</section>`}
 if(page==='rank')out=rankingPage(p);
+if(page==='partnerships')out=partnershipsPage(r);
 if(page==='players')out=`<input id="search" placeholder="Поиск игрока"><div class="grid" style="margin-top:18px" id="playergrid">${[...p].sort((a, b) => {
     const aHasPhoto = Boolean(avatarUrl(a.player_id));
     const bHasPhoto = Boolean(avatarUrl(b.player_id));
@@ -5115,6 +5425,7 @@ if(page==='home'){
 $('content').innerHTML=out||'Нет данных';
 if(page==='profile')initCareerCharts(player);
 if(page==='teams')initTeamBalancer();
+if(page==='partnerships')initPartnerships(r);
 if(page==='registration')refreshLatestRegistration();
 enhanceLeaderCards();
 if($('wrappedPlayer')){
@@ -5125,7 +5436,7 @@ if($('wrappedPlayer')){
 }
 if($('rankMin')){$('rankMin').onchange=e=>{rankMin=+e.target.value;render()};$('rankMetric').onchange=e=>{sort=e.target.value;ascending=sort==='autogoals'||sort==='loss';render()};$('rankSearch').oninput=e=>{rankSearch=e.target.value;$('rankResults').innerHTML=rankingTable(p)}}if($('search'))$('search').oninput=e=>document.querySelectorAll('[data-name]').forEach(x=>x.hidden=!x.dataset.name.includes(e.target.value.toLowerCase()));if($('duelA')){const update=()=>{$('comparison').innerHTML=duelDetails(r,p.find(x=>x.player_id===duelA),p.find(x=>x.player_id===duelB))};$('duelA').onchange=e=>{duelA=+e.target.value;update()};$('duelB').onchange=e=>{duelB=+e.target.value;update()};update()}}
 function route(){window.scrollTo(0,0);let [a,b]=location.hash.slice(1).split('/');page=a==='player'?'profile':a==='game'?'games':pages[a]?a:'home';player=a==='player'?+b:null;game=a==='game'?+b:null;render()}
-const navGroups=[['Лига',[['home','⌂','Обзор'],['events','◷','События'],['games','▦','История игр'],['teams','⚽','Баланс команд']]],['Аналитика',[['rank','▤','Рейтинги'],['form','↗','Текущая форма'],['registration','⚡','Гонка за местом'],['players','♟','Игроки'],['compare','⇄','Сравнение'],['seasons','▥','Сезоны']]],['Зал славы',[['records','★','Рекорды'],['achievements','◇','Достижения'],['seasonawards','♜','Награды'],['wrapped','ϟ','Wrapped']]]];
+const navGroups=[['Лига',[['home','⌂','Обзор'],['events','◷','События'],['games','▦','История игр'],['teams','⚽','Баланс команд']]],['Аналитика',[['rank','▤','Рейтинги'],['form','↗','Текущая форма'],['registration','⚡','Гонка за местом'],['players','♟','Игроки'],['compare','⇄','Сравнение'],['partnerships','🤝','Связки'],['seasons','▥','Сезоны']]],['Зал славы',[['records','★','Рекорды'],['achievements','◇','Достижения'],['seasonawards','♜','Награды'],['wrapped','ϟ','Wrapped']]]];
 $('nav').innerHTML=navGroups.map(([label,items])=>`<div class="nav-group"><div class="nav-label">${label}</div>${items.map(([k,i,v])=>`<button data-page="${k}"><span class="nav-icon" aria-hidden="true">${i}</span><span>${v}</span></button>`).join('')}</div>`).join('');
 $('nav').onclick=e=>{const b=e.target.closest('button[data-page]');if(b)location.hash=b.dataset.page};$('season').onchange=render;document.addEventListener('click',e=>{if(e.target.dataset.sort){let k=e.target.dataset.sort;ascending=sort===k?!ascending:false;sort=k;render()}});
 fetch('/api/avatars', {cache:'no-store'})
@@ -5202,6 +5513,7 @@ function buildGlobalSearchIndex() {
         games:'игры матчи история календарь',
         records:'рекорды зал славы',
         compare:'сравнение дуэль versus',
+        partnerships:'связки партнеры пары команды химия',
         seasons:'сезоны годы',
         achievements:'ачивки достижения награды',
         wrapped:'wrapped итоги карточка экспорт',

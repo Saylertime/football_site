@@ -22,7 +22,8 @@ ps:
 
 update:
 	git pull --ff-only
-	docker compose up -d --build
+	docker compose -f compose.yaml -f compose.fitness.yaml build web fitness
+	docker compose up -d web
 .PHONY: local
 local:
 	docker start football_web_postgres
@@ -41,7 +42,7 @@ fitness-backfill:
 	docker compose -f compose.yaml -f compose.fitness.yaml run --rm fitness --player-id 4 --limit 100
 
 fitness-test:
-	docker compose -f compose.yaml -f compose.fitness.yaml run --rm fitness --player-id 4 --limit 10 --dry-run
+	docker compose -f compose.yaml -f compose.fitness.yaml run --rm fitness --player-id 4 --limit 30 --dry-run
 
 .PHONY: local-stop
 local-stop:
@@ -61,11 +62,11 @@ local-db-logs:
 
 .PHONY: local-fitness-sync
 local-fitness-sync:
-	python -m integrations.auto_sync --player-id 4 --limit 10
+	python -m integrations.auto_sync --player-id 4 --limit 30
 
 .PHONY: local-fitness-test
 local-fitness-test:
-	python -m integrations.auto_sync --player-id 4 --limit 10 --dry-run
+	python -m integrations.auto_sync --player-id 4 --limit 30 --dry-run
 
 .PHONY: local-fitness-backfill
 local-fitness-backfill:

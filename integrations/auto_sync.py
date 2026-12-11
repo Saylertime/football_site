@@ -64,6 +64,32 @@ async def main(player_id, limit, dry_run):
             dry_run,
         )
 
+
+    public_player_ids = {
+        int(value.strip())
+        for value in os.getenv("FITNESS_PUBLIC_PLAYER_IDS", "").split(",")
+        if value.strip()
+    }
+
+    if not dry_run and player_id in public_player_ids:
+        import asyncpg
+
+        conn = await asyncpg.connect(os.environ["FITNESS_DATABASE_URL"])
+        try:
+            result = await conn.execute(
+                """
+                UPDATE game_fitness_stats
+                SET is_public = TRUE
+                WHERE player_id = $1
+                  AND provider = 'garmin'
+                  AND is_public = FALSE
+                """,
+                player_id,
+            )
+            print(f"Автоматическая публикация: {result}")
+        finally:
+            await conn.close()
+
     print("Синхронизация завершена")
 
 

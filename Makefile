@@ -27,3 +27,18 @@ update:
 local:
 	docker start football_web_postgres
 	python -m uvicorn app:app --reload --env-file .env --host 127.0.0.1 --port 8000
+
+
+.PHONY: fitness-build fitness-sync fitness-backfill fitness-test
+
+fitness-build:
+	docker compose -f compose.yaml -f compose.fitness.yaml build fitness
+
+fitness-sync:
+	docker compose -f compose.yaml -f compose.fitness.yaml run --rm fitness
+
+fitness-backfill:
+	docker compose -f compose.yaml -f compose.fitness.yaml run --rm fitness --player-id 4 --limit 100
+
+fitness-test:
+	docker compose -f compose.yaml -f compose.fitness.yaml run --rm fitness --player-id 4 --limit 10 --dry-run

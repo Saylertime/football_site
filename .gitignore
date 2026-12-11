@@ -37,3 +37,8 @@ static.before-*
 *.log
 
 backups/
+.env.fitness
+
+# Allow database migrations
+!migrations/
+!migrations/*.sql

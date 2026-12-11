@@ -1,0 +1,20 @@
+services:
+  fitness:
+    build:
+      context: .
+      dockerfile: Dockerfile.fitness
+
+    restart: "no"
+
+    profiles:
+      - fitness
+
+    env_file:
+      - .env.fitness
+
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+
+    networks:
+      - football

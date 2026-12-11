@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let rows=[],page='home',sort='points',ascending=false,player=null,game=null;
-const pages={home:'Обзор сезона',rank:'Рейтинги',players:'Игроки',games:'История игр',records:'Зал славы',compare:'Сравнение',seasons:'Сезоны',achievements:'Достижения',wrapped:'Wrapped',form:'Форма',events:'События',seasonawards:'Награды',registration:'Гонка за местом',teams:'Баланс команд',partnerships:'Связки игроков'};
+const pages={home:'Обзор сезона',rank:'Рейтинги',players:'Игроки',games:'История игр',records:'Зал славы',compare:'Сравнение',seasons:'Сезоны',achievements:'Достижения',wrapped:'Wrapped',form:'Форма',events:'События',seasonawards:'Награды',registration:'Гонка за местом',teams:'Баланс команд',partnerships:'Связки игроков',fitness:'Физическая статистика'};
 const sum=(r,k)=>r.reduce((a,b)=>a+(b[k]||0),0), uniq=(r,k)=>new Set(r.map(x=>x[k])).size, fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
 function group(r,k){let m=new Map;for(let x of r){if(!m.has(x[k]))m.set(x[k],[]);m.get(x[k]).push(x)}return [...m.values()]}
 function stats(r){return group(r,'player_id').map(a=>{let n=a.length,w=a.filter(x=>x.points===3).length,v=a.filter(x=>[0,1,3].includes(x.points)).length;return {...a[0],games:n,goals:sum(a,'goals'),assists:sum(a,'assists'),ga:sum(a,'goals')+sum(a,'assists'),points:sum(a,'points'),pts:sum(a,'pts'),wins:w,second:a.filter(x=>x.points===1).length,loss:a.filter(x=>x.points===0).length,unknown:n-v,rate:v?100*w/v:null,eff:(sum(a,'goals')+sum(a,'assists'))/n,autogoals:sum(a,'autogoals'),hat:a.filter(x=>x.goals>=3).length}})}
@@ -5369,6 +5369,153 @@ function initPartnerships(r) {
 }
 
 
+
+function fitnessAverage(a,k){
+    const v=a.map(x=>x[k]).filter(Number.isFinite);
+    return v.length
+        ? Math.round(v.reduce((s,n)=>s+n,0)/v.length)
+        : null;
+}
+
+function fitnessValue(v){
+    return v==null?'—':fmt(v);
+}
+
+function fitnessDuration(v){
+    return `${Math.floor(v/3600)} ч ${Math.floor(v%3600/60)} мин`;
+}
+
+function fitnessBlock(){
+    return '<section id="fitnessPanel"><h2>Физическая статистика</h2><p class="muted">Загрузка…</p></section>';
+}
+
+function fitnessTable(a){
+    return `<div class="tablewrap"><table>
+        <thead><tr>
+            <th>Дата</th>
+            <th>Игрок</th>
+            <th>Время</th>
+            <th>Шаги</th>
+            <th>Ккал</th>
+            <th>Ср. пульс</th>
+            <th>Макс. пульс</th>
+            <th>Нагрузка</th>
+            <th>Г+А</th>
+        </tr></thead>
+        <tbody>${a.map(x=>`<tr>
+            <td><a href="#game/${x.game_id}">${esc(x.played_at)}</a></td>
+            <td>${link(x)}</td>
+            <td>${fitnessDuration(x.duration_seconds)}</td>
+            ${['steps','calories','avg_heart_rate','max_heart_rate','training_load']
+                .map(k=>`<td>${fitnessValue(x[k])}</td>`).join('')}
+            <td>${fitnessValue((x.goals||0)+(x.assists||0))}</td>
+        </tr>`).join('')}</tbody>
+    </table></div>`;
+}
+
+function fitnessBars(a,k,title){
+    const v=a.filter(x=>Number.isFinite(x[k])).slice(0,20).reverse();
+
+    return `<section><h2>${title}</h2>${
+        bars(v.map(x=>({
+            name:x.played_at+' · '+x.name,
+            value:x[k]
+        })),'name','value')
+    }</section>`;
+}
+
+async function initFitness(){
+    const panel=$('fitnessPanel');
+    if(!panel)return;
+
+    const period=$('season').value;
+    const currentPage=page;
+    const pid=player;
+    const gid=game;
+
+    try{
+        const response=await fetch('/api/fitness',{cache:'no-store'});
+
+        if(!response.ok)throw Error('API');
+
+        const data=await response.json();
+
+        if(!panel.isConnected)return;
+
+        const a=data.rows.filter(x=>
+            (period==='all'||x.season===period||
+                x.played_at.slice(0,4)===period)
+            &&(currentPage!=='profile'||x.player_id===pid)
+            &&(currentPage!=='games'||x.game_id===gid)
+        );
+
+        if(!a.length){
+            panel.innerHTML='<h2>Физическая статистика</h2><p class="muted">Нет опубликованных тренировок за выбранный период.</p>';
+            return;
+        }
+
+        const max=a.map(x=>x.max_heart_rate).filter(Number.isFinite);
+
+        panel.innerHTML=`
+            <h2>Физическая статистика</h2>
+            <p class="muted">
+                Только опубликованные тренировки.
+                Время записи не равно точному времени на поле.
+            </p>
+
+            <div class="grid">
+                ${card('Игровых дней',uniq(a,'game_id'))}
+                ${card('Время тренировок',fitnessDuration(sum(a,'duration_seconds')))}
+                ${card('Шагов за тренировку',fitnessValue(fitnessAverage(a,'steps')))}
+                ${card('Ккал за тренировку',fitnessValue(fitnessAverage(a,'calories')))}
+                ${card('Средний пульс',fitnessValue(fitnessAverage(a,'avg_heart_rate')))}
+                ${card('Максимальный пульс',fitnessValue(max.length?Math.max(...max):null))}
+                ${card('Средняя нагрузка',fitnessValue(fitnessAverage(a,'training_load')))}
+            </div>
+
+            ${currentPage==='fitness'?`
+                <h2>Игроки</h2>
+                <div class="tablewrap"><table>
+                    <thead><tr>
+                        <th>Игрок</th>
+                        <th>Игр</th>
+                        <th>Шаги / тренировку</th>
+                        <th>Ккал / тренировку</th>
+                        <th>Ср. пульс</th>
+                    </tr></thead>
+                    <tbody>${group(a,'player_id').map(v=>`<tr>
+                        <td>${link(v[0])}</td>
+                        <td>${uniq(v,'game_id')}</td>
+                        ${['steps','calories','avg_heart_rate']
+                            .map(k=>`<td>${fitnessValue(fitnessAverage(v,k))}</td>`)
+                            .join('')}
+                    </tr>`).join('')}</tbody>
+                </table></div>
+            `:''}
+
+            <h2>Тренировки</h2>
+            ${fitnessTable(a)}
+
+            ${currentPage!=='games'?`
+                <div class="split">
+                    ${fitnessBars(a,'steps','Шаги')}
+                    ${fitnessBars(a,'avg_heart_rate','Средний пульс')}
+                    ${fitnessBars(a,'calories','Калории')}
+                    ${fitnessBars(a,'training_load','Нагрузка')}
+                </div>
+            `:''}
+        `;
+
+    }catch(e){
+        console.error('Fitness:',e);
+
+        if(panel.isConnected){
+            panel.innerHTML='<h2>Физическая статистика</h2><p class="muted">Не удалось загрузить данные.</p>';
+        }
+    }
+}
+
+
 function render(){
  destroyCareerCharts();
     const periodControl = document.querySelector('.period-control');
@@ -5422,7 +5569,9 @@ if(page==='home'){
  out+=homeFormLeaders();
  out+=homeLeagueEvents();
 }
+if(page==='fitness'||page==='profile'||(page==='games'&&game))out+=fitnessBlock();
 $('content').innerHTML=out||'Нет данных';
+if($('fitnessPanel'))initFitness();
 if(page==='profile')initCareerCharts(player);
 if(page==='teams')initTeamBalancer();
 if(page==='partnerships')initPartnerships(r);
@@ -5436,7 +5585,7 @@ if($('wrappedPlayer')){
 }
 if($('rankMin')){$('rankMin').onchange=e=>{rankMin=+e.target.value;render()};$('rankMetric').onchange=e=>{sort=e.target.value;ascending=sort==='autogoals'||sort==='loss';render()};$('rankSearch').oninput=e=>{rankSearch=e.target.value;$('rankResults').innerHTML=rankingTable(p)}}if($('search'))$('search').oninput=e=>document.querySelectorAll('[data-name]').forEach(x=>x.hidden=!x.dataset.name.includes(e.target.value.toLowerCase()));if($('duelA')){const update=()=>{$('comparison').innerHTML=duelDetails(r,p.find(x=>x.player_id===duelA),p.find(x=>x.player_id===duelB))};$('duelA').onchange=e=>{duelA=+e.target.value;update()};$('duelB').onchange=e=>{duelB=+e.target.value;update()};update()}}
 function route(){window.scrollTo(0,0);let [a,b]=location.hash.slice(1).split('/');page=a==='player'?'profile':a==='game'?'games':pages[a]?a:'home';player=a==='player'?+b:null;game=a==='game'?+b:null;render()}
-const navGroups=[['Лига',[['home','⌂','Обзор'],['events','◷','События'],['games','▦','История игр'],['teams','⚽','Баланс команд']]],['Аналитика',[['rank','▤','Рейтинги'],['form','↗','Текущая форма'],['registration','⚡','Гонка за местом'],['players','♟','Игроки'],['compare','⇄','Сравнение'],['partnerships','🤝','Связки'],['seasons','▥','Сезоны']]],['Зал славы',[['records','★','Рекорды'],['achievements','◇','Достижения'],['seasonawards','♜','Награды'],['wrapped','ϟ','Wrapped']]]];
+const navGroups=[['Лига',[['home','⌂','Обзор'],['events','◷','События'],['games','▦','История игр'],['teams','⚽','Баланс команд']]],['Аналитика',[['rank','▤','Рейтинги'],['form','↗','Текущая форма'],['registration','⚡','Гонка за местом'],['players','♟','Игроки'],['compare','⇄','Сравнение'],['partnerships','🤝','Связки'],['fitness','♥','Физическая статистика'],['seasons','▥','Сезоны']]],['Зал славы',[['records','★','Рекорды'],['achievements','◇','Достижения'],['seasonawards','♜','Награды'],['wrapped','ϟ','Wrapped']]]];
 $('nav').innerHTML=navGroups.map(([label,items])=>`<div class="nav-group"><div class="nav-label">${label}</div>${items.map(([k,i,v])=>`<button data-page="${k}"><span class="nav-icon" aria-hidden="true">${i}</span><span>${v}</span></button>`).join('')}</div>`).join('');
 $('nav').onclick=e=>{const b=e.target.closest('button[data-page]');if(b)location.hash=b.dataset.page};$('season').onchange=render;document.addEventListener('click',e=>{if(e.target.dataset.sort){let k=e.target.dataset.sort;ascending=sort===k?!ascending:false;sort=k;render()}});
 fetch('/api/avatars', {cache:'no-store'})
@@ -5513,7 +5662,7 @@ function buildGlobalSearchIndex() {
         games:'игры матчи история календарь',
         records:'рекорды зал славы',
         compare:'сравнение дуэль versus',
-        partnerships:'связки партнеры пары команды химия',
+        partnerships:'связки партнеры пары команды химия',fitness:'часы гармин пульс шаги нагрузка',
         seasons:'сезоны годы',
         achievements:'ачивки достижения награды',
         wrapped:'wrapped итоги карточка экспорт',

@@ -1,0 +1,20 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir \
+    asyncpg \
+    garmin-connect-personal-api-python==1.1.0
+
+COPY integrations /app/integrations
+
+ENV GARMIN_CLI_PATH=/usr/local/bin/gc-personal
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV HOME=/tmp
+
+USER 65534:65534
+
+ENTRYPOINT ["python", "-m", "integrations.auto_sync"]
+
+CMD ["--player-id", "4", "--limit", "10"]

@@ -315,4 +315,49 @@ async def latest_registration():
     )
 
 
+
+
+@app.get('/api/fitness')
+async def fitness():
+    if not app.state.pool:
+        raise HTTPException(503, 'Database unavailable')
+
+    async with app.state.pool.acquire() as c:
+        if not await c.fetchval(
+            "SELECT to_regclass('game_fitness_stats') IS NOT NULL"
+        ):
+            return JSONResponse(
+                {'rows': []},
+                headers={'Cache-Control': 'no-store'}
+            )
+
+        records = await c.fetch("""
+            SELECT f.game_id, f.player_id, p.name, g.played_at,
+                   f.provider, f.duration_seconds, f.steps,
+                   f.calories, f.avg_heart_rate, f.max_heart_rate,
+                   f.training_load,
+                   f.hr_zone_1_seconds, f.hr_zone_2_seconds,
+                   f.hr_zone_3_seconds, f.hr_zone_4_seconds,
+                   f.hr_zone_5_seconds, s.goals, s.assists
+            FROM game_fitness_stats f
+            JOIN games g ON g.id = f.game_id
+            JOIN players p ON p.id = f.player_id
+            JOIN game_player_stats s
+                ON s.game_id = f.game_id
+                AND s.player_id = f.player_id
+            WHERE f.is_public AND NOT s.is_reserve
+            ORDER BY g.played_at DESC, f.id DESC
+        """)
+
+    return JSONResponse(
+        jsonable_encoder({
+            'rows': [
+                dict(r, season=season(r['played_at']))
+                for r in records
+            ]
+        }),
+        headers={'Cache-Control': 'no-store'}
+    )
+
+
 app.mount('/',StaticFiles(directory='static',html=True),name='static')
